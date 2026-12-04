@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Nexus Engine contributors -->
 # developerz-ai/nexus-engine — packages/nexus-hal
 
 > Workspace brain — established by the developerz.ai maintainer agent for the maintainers of this repository from this workspace, then owned by
