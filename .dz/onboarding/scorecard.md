@@ -2,10 +2,10 @@
 
 > This card is the repository's own — established by the developerz.ai maintainer agent for the maintainers of this repository; each onboarding run rewrites the file whole, the latest run wins, and the same card is stored on the platform.
 
-- Run: `run_02ff4e9159134c209d80f3c3c5ceef0c`
-- Computed: 2026-12-04T21:34:14.617Z
-- Proof: **proved** — every command ran green at head.
-- Score: 13 of 15 items ok
+- Run: `run_5d1949681d9c4890b09fd71c4d4da338`
+- Computed: 2026-12-05T13:46:29.851Z
+- Proof: **unprovable** — `bin/check` did not run green at head on this box. Nothing in the repository’s own code was changed to force it; the excerpt below is the record.
+- Score: 11 of 15 items ok
 
 ## `policy` — ok
 
@@ -26,16 +26,16 @@
 
 ## `scripts` — ok
 
-- bin/setup repaired
+- bin/setup already present, left alone
 - bin/dev already present, left alone
 - bin/check already present, left alone
 - bin/stop already present, left alone
 - down: ./bin/stop (bin)
-- ./bin/setup exited 0 at head (0.3s)
+- ./bin/setup exited 0 at head (1.1s)
 
 ## `wiring` — ok
 
-- .mcp.json established
+- .mcp.json already present, left alone
 
 ## `commands` — ok
 
@@ -43,18 +43,18 @@
 
 ## `access` — gap
 
-- landed 2 of 7 asked: SENTRY_ACCESS_TOKEN, SENTRY_HOST
-- still missing: OPENROUTER_API_KEY, NX_LOG_LEVEL, NX_TELEMETRY, NX_REPLAY_SEED, NX_RUSTC_WRAPPER
+- landed 2 of 10 asked: SENTRY_ACCESS_TOKEN, SENTRY_HOST
+- still missing: PUBLIC_TREE_PRIVATE_WORDS, DEVELOPERZ_API_KEY, OPENROUTER_API_KEY, ANTHROPIC_API_KEY, NX_LOG_LEVEL, NX_TELEMETRY, NX_REPLAY_SEED, NX_RUSTC_WRAPPER
 
 ## `layout` — gap
 
 - partial house layout
 - no apps/ at the repository root
 
-## `smoke_test` — ok
+## `smoke_test` — unprovable
 
-- packages/nexus-hal/tests/smoke.rs in the repository
-- run by ./bin/check exited 0 at head (9.9s)
+- packages/nexus-core/tests/smoke.rs in the repository
+- ./bin/check at head: red, exit 1 (14.7s)
 
 ## `env_example` — ok
 
@@ -66,15 +66,16 @@
 
 ## `per_workspace_brains` — ok
 
-- packages/genres/CLAUDE.md established
-- packages/nexus-hal/CLAUDE.md established
-- packages/nexus-agent/CLAUDE.md established
-- packages/nexus-core/CLAUDE.md established
+- scripts/CLAUDE.md already present, left alone
+- packages/genres/CLAUDE.md already present, left alone
+- packages/nexus-core/CLAUDE.md already present, left alone
+- packages/nexus-hal/CLAUDE.md already present, left alone
+- packages/nexus-agent/CLAUDE.md already present, left alone
 
 ## `docs_readme` — ok
 
 - docs/README.md already present, left alone
 
-## `gate_proved` — ok
+## `gate_proved` — unprovable
 
-- ./bin/check exited 0 at head (9.9s)
+- ./bin/check at head: red, exit 1 (14.7s)
