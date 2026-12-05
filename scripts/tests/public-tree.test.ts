@@ -6,9 +6,10 @@
 //
 // The private words are never in this file, whole or in parts: two quoted fragments joined in a
 // public file are the word to anyone who reads it. They come from the PUBLIC_TREE_PRIVATE_WORDS CI
-// secret (comma- or newline-separated). A run without it (a fork's PR, Dependabot's, a local run)
-// says it skipped them; this repository's own CI runs set PUBLIC_TREE_PRIVATE_WORDS_REQUIRED=1,
-// where an empty secret fails. The setup mode's name is already public, so it is assembled here.
+// secret (comma- or newline-separated). A local run without it says it skipped them; any CI run
+// without it fails. CI retains PUBLIC_TREE_PRIVATE_WORDS_REQUIRED for workflow compatibility, but
+// the guard relies on CI presence so an unset flag cannot silently disable the scan. The setup
+// mode's name is already public, so it is assembled here.
 //
 // The scan reads `git ls-files`, proves it read this file and counts what it read, so a wrong root
 // is a failure, never a pass over nothing. A failure names the file and the rule, never the
@@ -79,6 +80,7 @@ const SETUP_MODE = new RegExp(
 );
 const PRIVATE_WORDS_ENV = 'PUBLIC_TREE_PRIVATE_WORDS';
 const REQUIRED_ENV = 'PUBLIC_TREE_PRIVATE_WORDS_REQUIRED';
+const CI_ENV = 'CI';
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -90,15 +92,19 @@ export function privateWords(raw: string | undefined): RegExp[] {
     .map((word) => new RegExp(escapeRegExp(word), 'i'));
 }
 
-/** The private words for this run, or an error when the run must check them and has none. */
-export function privateWordsForRun(raw: string | undefined, required: boolean): RegExp[] {
+/** The private words for this run, or an error when CI must check them and has none. */
+export function privateWordsForRun(raw: string | undefined, ci: boolean): RegExp[] {
   const words = privateWords(raw);
-  if (words.length === 0 && required) {
+  if (words.length === 0 && ci) {
     throw new Error(
-      `${PRIVATE_WORDS_ENV} is empty, and ${REQUIRED_ENV}=1 says this run must check the private words`,
+      `${PRIVATE_WORDS_ENV} is unset or empty in CI; private-word enforcement requires the secret`,
     );
   }
   return words;
+}
+
+export function privateWordsSkipped(raw: string | undefined, ci: boolean): boolean {
+  return !ci && privateWords(raw).length === 0;
 }
 
 /** The names of every rule `text` breaks. Never the matched text. */
@@ -140,10 +146,10 @@ function trackedFiles(): string[] {
 test('no tracked file names anything private', () => {
   const words = privateWordsForRun(
     process.env[PRIVATE_WORDS_ENV],
-    process.env[REQUIRED_ENV] === '1',
+    process.env[CI_ENV] !== undefined,
   );
-  if (words.length === 0)
-    console.warn(`public-tree: ${PRIVATE_WORDS_ENV} is unset or empty, private words not checked`);
+  if (privateWordsSkipped(process.env[PRIVATE_WORDS_ENV], process.env[CI_ENV] !== undefined))
+    console.warn('public-tree: skipped: enforced in CI');
   const files = trackedFiles();
   expect(files.includes(SELF)).toBe(true);
   let read = 0;
@@ -199,19 +205,31 @@ test("someone's home directory and the setup mode fire", () => {
   ]);
 });
 
-test('a private word from the secret fires', () => {
+test('a supplied private word fires locally and in CI', () => {
   const words = privateWords(' Quimtel ,\n\nzorblax.io\n');
   expect(words).toHaveLength(2);
   expect(violations('# runs on QUIMTEL', words)).toEqual(['private word (from the secret)']);
   expect(violations('zorblax-io and quim', words)).toEqual([]);
   expect(privateWords(undefined)).toEqual([]);
+  expect(privateWordsForRun('quimtel', false)).toHaveLength(1);
+  expect(privateWordsForRun('quimtel', true)).toHaveLength(1);
 });
 
-test('a required run without the secret fails', () => {
-  expect(() => privateWordsForRun(undefined, true)).toThrow(REQUIRED_ENV);
-  expect(() => privateWordsForRun(' , \n', true)).toThrow(REQUIRED_ENV);
+test('local runs skip absent private words, while CI without them fails', () => {
+  expect(privateWordsSkipped(undefined, false)).toBe(true);
+  expect(privateWordsSkipped('synthetic', false)).toBe(false);
+  expect(privateWordsSkipped(undefined, true)).toBe(false);
+  expect(() => privateWordsForRun(undefined, true)).toThrow('in CI');
+  expect(() => privateWordsForRun(' , \n', true)).toThrow(PRIVATE_WORDS_ENV);
   expect(privateWordsForRun(undefined, false)).toEqual([]);
-  expect(privateWordsForRun('quimtel', true)).toHaveLength(1);
+});
+
+test('unrelated violations remain detectable when private words are skipped locally', () => {
+  const words = privateWordsForRun(undefined, false);
+  expect(privateWordsSkipped(undefined, false)).toBe(true);
+  expect(violations(`url: https://mcp.${DOMAIN}/v1/mcp`, words)).toEqual([
+    'internal host on our own domain',
+  ]);
 });
 
 test("CI passes the secret and the required flag to this guard's run", () => {
