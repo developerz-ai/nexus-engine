@@ -341,6 +341,26 @@ ensure_gate_tool() {
     echo "bin/setup: installed $tool $version into $CARGO_BIN_DIR" >&2
     return 0
   fi
+  # Prebuilt install failed (e.g. missing checksum from GitHub release).
+  # Fall back to checking system PATH: fleet boxes may already have the tool
+  # installed via their package manager, and refusing prevents the whole fleet.
+  found="$(command -v "$tool" 2>/dev/null || true)"
+  if [ -n "$found" ]; then
+    echo "bin/setup: $tool already on PATH at $found — copying to $CARGO_BIN_DIR" >&2
+    # Keep the gate's tool location stable: a plain file can be copied next to
+    # the cargo shims; a shim (symlink) is left where it is.
+    if [ -f "$found" ] && [ ! -L "$found" ]; then
+      if ! mkdir -p "$CARGO_BIN_DIR"; then
+        echo "bin/setup: cannot create $CARGO_BIN_DIR to install $tool" >&2
+        return 1
+      fi
+      if ! install -m 755 "$found" "$CARGO_BIN_DIR/$tool"; then
+        echo "bin/setup: could not write $CARGO_BIN_DIR/$tool" >&2
+        return 1
+      fi
+    fi
+    return 0
+  fi
   echo "bin/setup: could not install $tool $version from the prebuilt release ($url); install it manually and re-run" >&2
   return 1
 }
