@@ -117,7 +117,7 @@ This repository is public, so every tracked file is a public document. `scripts/
 | the name of the setup mode that once wrote agent files | — |
 | a private word | the CI provider of the organisation's private repositories, an adopter |
 
-- **Private words are never in the tree**, whole or as fragments: the guard reads them from the `PUBLIC_TREE_PRIVATE_WORDS` repository secret (comma- or newline-separated). CI's `bun test (scripts/)` step passes it and sets `PUBLIC_TREE_PRIVATE_WORDS_REQUIRED=1` on this repository's own runs, where an empty value fails; a fork's or Dependabot's run gets no secret and skips that rule with a warning.
+- **Private words are never in the tree**, whole or as fragments: the guard reads them from the `PUBLIC_TREE_PRIVATE_WORDS` repository secret (comma- or newline-separated). CI's `bun test (scripts/)` step sets `PUBLIC_TREE_PRIVATE_WORDS_REQUIRED=1` for trusted runs, excluding fork pull requests and Dependabot, including same-repository Dependabot branches. When required, an absent or empty value fails with a missing-secret diagnostic. Fork and Dependabot runs receive no secret and skip only private-word matching, reporting `skipped: enforced in CI`; all other rules still run. Local runs without the secret behave the same way. A supplied value is checked in every mode. The required flag is the trust signal supplied by the workflow, so its exact wiring is tested.
 - **A failure names the file and the rule, never the matched text** — CI logs are public.
 - **Each rule is proven to fire** on a fixture in the same file, and a test pins CI's exact env lines, so removing or weakening the wiring fails the suite.
 
