@@ -245,6 +245,14 @@ sha256_of() {
 install_prebuilt() {
   local tool="$1" version="$2" url="$3"
   local tmp archive expected actual matches bin sha_url
+  if [ "$tool" = shellcheck ]; then
+    local key="shellcheck_sha256_${gate_os}_${gate_cpu}"
+    expected="$(awk -F'"' -v key="$key" '$1 ~ "^[[:space:]]*" key "[[:space:]]*=" {print $2; exit}' scripts/lib/versions.toml)" || return 1
+    if ! [[ "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+      echo "bin/setup: scripts/lib/versions.toml pins no valid checksum for shellcheck $shellcheck_asset" >&2
+      return 1
+    fi
+  fi
   tmp="$(mktemp -d)" || return 1
   archive="$tmp/$(basename "$url")"
   echo "bin/setup: downloading $tool $version ($url)" >&2
@@ -252,16 +260,16 @@ install_prebuilt() {
     rm -rf "$tmp"
     return 1
   fi
-  # The release publishes a checksum beside the archive; verification is
-  # mandatory because this archive installs an executable on PATH.
-  # Covers both naming styles in play: `<asset>.sha256` and `<asset>.sha256sum`.
-  expected=""
-  for sha_url in "${url%.tar.*}.sha256" "${url%.tar.*}.sha256sum" "${url}.sha256" "${url}.sha256sum"; do
-    if curl -fsSL --retry 2 --max-time 60 -o "$tmp/expected.sha256" "$sha_url" 2>/dev/null; then
-      expected="$(awk 'NF {print $1; exit}' "$tmp/expected.sha256")"
-      break
-    fi
-  done
+  # Other releases publish checksum sidecars. Never use one for ShellCheck.
+  if [ "$tool" != shellcheck ]; then
+    expected=""
+    for sha_url in "${url%.tar.*}.sha256" "${url%.tar.*}.sha256sum" "${url}.sha256" "${url}.sha256sum"; do
+      if curl -fsSL --retry 2 --max-time 60 -o "$tmp/expected.sha256" "$sha_url" 2>/dev/null; then
+        expected="$(awk 'NF {print $1; exit}' "$tmp/expected.sha256")"
+        break
+      fi
+    done
+  fi
   if [ -z "$expected" ]; then
     echo "bin/setup: no checksum available for $tool $version; refusing unverified archive" >&2
     rm -rf "$tmp"
