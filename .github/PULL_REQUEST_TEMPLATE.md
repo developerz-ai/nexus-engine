@@ -2,7 +2,7 @@
 
 ## Summary
 
-<!-- 1-3 bullets on what changes and why -->
+<!-- 1-3 bullets on what changes and why. For CLAUDE.md changes, name every agent run on this repository as the reader of its project brain. -->
 
 ## Spec / Contract
 
