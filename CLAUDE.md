@@ -36,7 +36,7 @@ Key Rust dependencies are pinned in `Cargo.toml`. Primary libraries include wgpu
 | `./bin/setup` | Provision the pinned Rust toolchain, Bun, cargo-nextest, cargo-deny, and dependencies. Exit 69 means a required tool is unavailable. |
 | `./bin/check` | Full repository gate. |
 | `./bin/dev` | Run `nexus-cli`. |
-| `./bin/stop` | Stop development services. |
+| `./bin/stop` | No-op placeholder. Does not stop development services. |
 | `bun run scripts/check` | Scripts gate: formatting, clippy, Biome, shellcheck, and deny. |
 | `bun test` | Script tests. |
 
@@ -86,8 +86,8 @@ Cargo members are under `packages/`, `games/`, and `tools/`; the Rust SDK member
 | 9 | Deterministic replay | Same seed and input yield byte-identical state. |
 | 10 | Structured errors only | No string-only shipped errors. |
 | 11 | Telemetry by default | Systems emit per-frame structured traces. |
-| 12 | Tests ship with code | Add suitable tests with implementation. |
-| 13 | Agent-editor RPC parity | Each editor operation has an agent JSON-RPC method. |
+| 12 | Tests ship with code | Implementation PRs add unit, integration, and scenario tests. |
+| 13 | Agent-editor RPC parity | Each editor operation maps to exactly one agent JSON-RPC method. |
 | 14 | Opt-in modularity | Games compile only declared `Nexus.toml` modules. |
 | 15 | Extend, do not fork | Use supported extension points before core changes. |
 
