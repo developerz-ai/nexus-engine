@@ -9,16 +9,24 @@
 // Rust toolchain, no node_modules.
 
 import { describe, expect, it } from 'bun:test';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { REPO_ROOT } from './helpers';
 
 const BIN_DIR = join(REPO_ROOT, 'bin');
-
-// A PATH without cargo, bun or rustup in it. The scripts under test have to
-// find those tools in the fake $HOME on their own.
-const BARE_PATH = '/usr/bin:/bin';
 
 // The JSON packages/nexus-cli prints (packages/nexus-cli/src/main.rs).
 const NEXUS_CLI_JSON =
@@ -147,8 +155,8 @@ case "$*" in
     done
     archive="$(find "$(dirname "$out")" -maxdepth 1 -type f -name '*.tar.*' -print -quit)"
     if [ -z "$archive" ]; then exit 1; fi
-    sha256sum "$archive" > "$out"
-    exit 0
+    if command -v sha256sum >/dev/null; then sha256sum "$archive" > "$out"; else shasum -a 256 "$archive" > "$out"; fi
+    exit $?
     ;;
 esac
 out=""
@@ -158,6 +166,12 @@ for a in "$@"; do
   prev="$a"
 done
 if [ -z "$out" ]; then exit 1; fi
+case "$*" in
+  *shellcheck-v0.10.0*)
+    cat "$STUB_ARCHIVE" > "$out"
+    exit $?
+    ;;
+esac
 name="\${out##*/}"
 name="\${name%.tar.gz}"
 name="\${name%%-[0-9]*}"
@@ -220,8 +234,36 @@ function sharedContext(options: FixtureOptions = {}): Sandbox {
   const home = join(root, 'home');
   const cargoBin = join(home, '.cargo', 'bin');
   const bunBin = join(home, '.bun', 'bin');
+  const systemBin = join(root, 'system-bin');
   mkdirSync(cargoBin, { recursive: true });
   mkdirSync(bunBin, { recursive: true });
+  mkdirSync(systemBin, { recursive: true });
+  for (const tool of [
+    'awk',
+    'basename',
+    'bash',
+    'cat',
+    'chmod',
+    'dirname',
+    'find',
+    'gzip',
+    'grep',
+    'head',
+    'install',
+    'mkdir',
+    'mktemp',
+    'rm',
+    'sed',
+    'sha256sum',
+    'shasum',
+    'tar',
+    'tr',
+    'uname',
+    'xz',
+  ]) {
+    const binary = Bun.which(tool);
+    if (binary) symlinkSync(binary, join(systemBin, tool));
+  }
   const log = join(root, 'stub.log');
   writeFileSync(log, '');
   writeFileSync(join(root, 'tracked'), '');
@@ -245,7 +287,7 @@ function sharedContext(options: FixtureOptions = {}): Sandbox {
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
     HOME: home,
-    PATH: BARE_PATH,
+    PATH: systemBin,
     STUB_LOG: log,
     STUB_CARGO_FAIL: options.cargoFail ?? '',
     STUB_BUN_FAIL: options.bunFail ?? '',
@@ -259,8 +301,8 @@ function sharedContext(options: FixtureOptions = {}): Sandbox {
 }
 
 /** Run one of the repo's bin/ scripts against the sandbox. */
-async function runScript(name: string, sandbox: Sandbox): Promise<RunResult> {
-  const script = name === 'check' ? join(sandbox.root, 'repo', 'bin', name) : join(BIN_DIR, name);
+async function runScript(name: string, sandbox: Sandbox, bin = BIN_DIR): Promise<RunResult> {
+  const script = name === 'check' ? join(sandbox.root, 'repo', 'bin', name) : join(bin, name);
   if (name === 'check') {
     sandbox.env.STUB_REPO = join(sandbox.root, 'repo');
     mkdirSync(dirname(script), { recursive: true });
@@ -622,6 +664,135 @@ describe('bin scripts', () => {
       rmSync(sandbox.root, { recursive: true, force: true });
     }
   });
+
+  for (const state of ['verified', 'tampered', 'missing', 'malformed', 'unclosed', 'installed']) {
+    it(`bin/setup enforces the ShellCheck archive pin: ${state}`, async () => {
+      const sandbox = sharedContext({ omit: state === 'installed' ? [] : ['shellcheck'] });
+      try {
+        const { root, home } = sandbox;
+        const bin = join(root, 'bin');
+        mkdirSync(bin);
+        writeStub(join(bin, 'setup'), readFileSync(join(BIN_DIR, 'setup'), 'utf8'));
+        mkdirSync(join(root, 'scripts/lib'), { recursive: true });
+        for (const pin of ['rust-toolchain.toml', 'scripts/.bun-version']) {
+          symlinkSync(join(REPO_ROOT, pin), join(root, pin));
+        }
+        const archive = join(root, 'release.tar.xz');
+        writeStub(join(bin, 'shellcheck'), STUB_SHELLCHECK);
+        execFileSync('tar', ['cJf', archive, '-C', bin, 'shellcheck']);
+        const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
+        if (state === 'tampered') appendFileSync(archive, 'changed');
+        const pins = 'scripts/lib/versions.toml';
+        const versions = readFileSync(join(REPO_ROOT, pins), 'utf8');
+        const replacement = state === 'malformed' ? 'invalid' : digest;
+        const line = ['missing', 'installed'].includes(state)
+          ? ''
+          : `$1 = "${replacement}${state === 'unclosed' ? '' : '"'}`;
+        const fixturePins = versions.replace(/^(shellcheck_sha256_\w+) = .*$/gm, line);
+        writeFileSync(join(root, pins), fixturePins);
+        sandbox.env.STUB_ARCHIVE = archive;
+        const cargoBin = join(home, '.cargo/bin');
+        writeStub(join(cargoBin, 'curl'), OK_CURL);
+        writeStub(
+          join(cargoBin, 'tar'),
+          '#!/bin/sh\necho tar >> "$STUB_LOG"\nexec "$HOME/../system-bin/tar" "$@"\n',
+        );
+        const r = await runScript('setup', sandbox, bin);
+        const seen = calls(sandbox);
+        const success = state === 'verified' || state === 'installed';
+        expect(r.exitCode).toBe(success ? 0 : 69);
+        expect(seen.includes('tar')).toBe(state === 'verified');
+        expect(seen.includes('shellcheck --version')).toBe(success);
+        expect(existsSync(join(cargoBin, 'shellcheck'))).toBe(success);
+        expect(seen.includes('bun install --frozen-lockfile')).toBe(success);
+        const downloads = seen.filter((call) => call.startsWith('curl '));
+        expect(downloads).toHaveLength(['verified', 'tampered'].includes(state) ? 1 : 0);
+        if (state === 'tampered') expect(r.stderr).toContain('checksum mismatch for shellcheck');
+      } finally {
+        rmSync(sandbox.root, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it('bin/setup accepts PATH-only ShellCheck without checksum pins', async () => {
+    const sandbox = sharedContext({ omit: ['shellcheck'], okCurl: true });
+    try {
+      const { root, home } = sandbox;
+      const bin = join(root, 'bin');
+      mkdirSync(bin);
+      writeStub(join(bin, 'setup'), readFileSync(join(BIN_DIR, 'setup'), 'utf8'));
+      mkdirSync(join(root, 'scripts/lib'), { recursive: true });
+      for (const pin of ['rust-toolchain.toml', 'scripts/.bun-version']) {
+        symlinkSync(join(REPO_ROOT, pin), join(root, pin));
+      }
+      const versions = readFileSync(join(REPO_ROOT, 'scripts/lib/versions.toml'), 'utf8');
+      writeFileSync(
+        join(root, 'scripts/lib/versions.toml'),
+        versions.replace(/^shellcheck_sha256_\w+ = .*$/gm, ''),
+      );
+      writeStub(join(home, '.bun/bin/shellcheck'), STUB_SHELLCHECK);
+      const result = await runScript('setup', sandbox, bin);
+      expect(result.exitCode).toBe(0);
+      expect(calls(sandbox).some((call) => call.startsWith('curl '))).toBe(false);
+      expect(calls(sandbox)).toContain('bun install --frozen-lockfile');
+    } finally {
+      rmSync(sandbox.root, { recursive: true, force: true });
+    }
+  });
+
+  for (const os of ['linux', 'darwin']) {
+    for (const cpu of ['x86_64', 'aarch64']) {
+      it(`bin/setup selects the ${os}.${cpu} ShellCheck archive and pin`, async () => {
+        const sandbox = sharedContext({ omit: ['shellcheck'], okCurl: true });
+        try {
+          const { root } = sandbox;
+          const bin = join(root, 'bin');
+          mkdirSync(bin);
+          writeStub(join(bin, 'setup'), readFileSync(join(BIN_DIR, 'setup'), 'utf8'));
+          mkdirSync(join(root, 'scripts/lib'), { recursive: true });
+          for (const pin of ['rust-toolchain.toml', 'scripts/.bun-version']) {
+            symlinkSync(join(REPO_ROOT, pin), join(root, pin));
+          }
+          const digests: Record<string, string> = {};
+          for (const platform of [
+            'linux_x86_64',
+            'linux_aarch64',
+            'darwin_x86_64',
+            'darwin_aarch64',
+          ]) {
+            const archive = join(root, `${platform}.tar.xz`);
+            writeStub(join(bin, 'shellcheck'), `${STUB_SHELLCHECK}\n# ${platform}\n`);
+            execFileSync('tar', ['cJf', archive, '-C', bin, 'shellcheck']);
+            digests[platform] = createHash('sha256').update(readFileSync(archive)).digest('hex');
+          }
+          const versions = readFileSync(join(REPO_ROOT, 'scripts/lib/versions.toml'), 'utf8');
+          writeFileSync(
+            join(root, 'scripts/lib/versions.toml'),
+            versions.replace(
+              /^(shellcheck_sha256_(\w+)) = .*$/gm,
+              (_line, key: string, platform: string) => `${key} = "${digests[platform]}"`,
+            ),
+          );
+          sandbox.env.STUB_ARCHIVE = join(root, `${os}_${cpu}.tar.xz`);
+          rmSync(join(root, 'system-bin/uname'), { force: true });
+          writeStub(
+            join(root, 'system-bin/uname'),
+            `#!/bin/sh\ncase "$1" in -s) echo ${os === 'linux' ? 'Linux' : 'Darwin'} ;; -m) echo ${cpu} ;; esac\n`,
+          );
+          const result = await runScript('setup', sandbox, bin);
+          expect(result.exitCode).toBe(0);
+          const downloads = calls(sandbox).filter((call) => call.startsWith('curl '));
+          expect(downloads).toHaveLength(1);
+          expect(downloads[0]).toEndWith(
+            `https://github.com/koalaman/shellcheck/releases/download/v0.10.0/shellcheck-v0.10.0.${os}.${cpu}.tar.xz`,
+          );
+          expect(calls(sandbox)).toContain('bun install --frozen-lockfile');
+        } finally {
+          rmSync(sandbox.root, { recursive: true, force: true });
+        }
+      });
+    }
+  }
 
   it('bin/setup exits 69 when copying a PATH tool next to the cargo shims fails', async () => {
     const sandbox = sharedContext({ omit: ['cargo-nextest'], failInstall: true });
