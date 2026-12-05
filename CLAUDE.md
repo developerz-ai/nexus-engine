@@ -21,8 +21,8 @@ Open source, AI-first, cross-platform game engine. Built BY AI, maintained BY AI
 | Bun | 1.4.4 | `scripts/.bun-version:1` |
 | Biome | 1.9.4 | `scripts/package.json:14` |
 | TypeScript | ^5.6.3 | `scripts/package.json:15` |
-| cargo-nextest | 0.9.85 | `scripts/lib/versions.toml:11` |
-| cargo-deny | 0.22.3 | `scripts/lib/versions.toml:12` |
+| cargo-nextest | 0.9.85 | `scripts/lib/versions.toml:10` |
+| cargo-deny | 0.22.3 | `scripts/lib/versions.toml:11` |
 
 Rust 1.95 · edition 2021 · MSRV 1.95 (`Cargo.toml:33,38`) — key deps, pinned to minor (`Cargo.toml:49-85`): wgpu 29 · rapier2d/3d 0.32 · glam 0.32 · mlua 0.11 · rune 0.14 · thiserror 2 · tokio 1 · quinn 0.11 · serde/serde_json · bincode 3 · toml 1.1 · tracing-subscriber 0.3 (json) · naga 29 · criterion 0.8 · proptest 1 · clap 4 · syn 2 · image 0.25 · gltf 1.4 · zstd 0.13.
 
