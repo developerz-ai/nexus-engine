@@ -40,7 +40,10 @@ if [ -z "$bun_floor" ] && [ -f package.json ]; then
     function part(p) { return (p == "" || p ~ /^[xX*]$/) ? 0 : p }
     function cmp(a, b,   x, y, i) {
       split(a, x, "."); split(b, y, ".")
-      for (i = 1; i <= 3; i++) { if (x[i] + 0 < f[i] + 0) return 1 }
+      for (i = 1; i <= 3; i++) {
+        if (x[i] + 0 < y[i] + 0) return -1
+        if (x[i] + 0 > y[i] + 0) return 1
+      }
       return 0
     }
     {
