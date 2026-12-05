@@ -1,15 +1,16 @@
 # AI-first scorecard
 
-> Written by the developerz.ai maintainer agent. Each onboarding run rewrites this file whole; the latest run wins, and the same card is stored on the platform.
+> This card is the repository's own — established by the developerz.ai maintainer agent for the maintainers of this repository; each onboarding run rewrites the file whole, the latest run wins, and the same card is stored on the platform.
 
-- Computed: 2026-11-03T16:07:13.673Z
-- Proof: **proved** — every command ran green at head.
-- Score: 13 of 15 items ok
+- Run: `run_5d1949681d9c4890b09fd71c4d4da338`
+- Computed: 2026-12-05T13:46:29.851Z
+- Proof: **unprovable** — `bin/check` did not run green at head on this box. Nothing in the repository’s own code was changed to force it; the excerpt below is the record.
+- Score: 11 of 15 items ok
 
 ## `policy` — ok
 
-- .dz/maintainer/maintainer.yml established
-- .dz/maintainer/reviewer.md established
+- .dz/maintainer/maintainer.yml already present, left alone
+- .dz/maintainer/reviewer.md already present, left alone
 
 ## `brain` — ok
 
@@ -25,16 +26,16 @@
 
 ## `scripts` — ok
 
-- bin/setup established
-- bin/dev established
-- bin/check established
-- bin/stop established
+- bin/setup already present, left alone
+- bin/dev already present, left alone
+- bin/check already present, left alone
+- bin/stop already present, left alone
 - down: ./bin/stop (bin)
-- ./bin/setup exited 0 at head (0.8s)
+- ./bin/setup exited 0 at head (1.1s)
 
 ## `wiring` — ok
 
-- .mcp.json established
+- .mcp.json already present, left alone
 
 ## `commands` — ok
 
@@ -42,24 +43,18 @@
 
 ## `access` — gap
 
-- landed 0 of 7 asked
-- still missing: OPENROUTER_API_KEY, NX_LOG_LEVEL, NX_REPLAY_SEED, NX_RUSTC_WRAPPER, NX_TELEMETRY, GH_TOKEN, NEXUS_ENV
+- landed 2 of 10 asked: SENTRY_ACCESS_TOKEN, SENTRY_HOST
+- still missing: PUBLIC_TREE_PRIVATE_WORDS, DEVELOPERZ_API_KEY, OPENROUTER_API_KEY, ANTHROPIC_API_KEY, NX_LOG_LEVEL, NX_TELEMETRY, NX_REPLAY_SEED, NX_RUSTC_WRAPPER
 
 ## `layout` — gap
 
-- migration to the house layout filed as tasks
-- packages/genres: 1 move(s) planned as one task
-- packages/nexus-agent: 1 move(s) planned as one task
-- packages/nexus-assets: 1 move(s) planned as one task
-- packages/nexus-audio: 1 move(s) planned as one task
-- packages/nexus-cli: 1 move(s) planned as one task
-- packages/nexus-core: 1 move(s) planned as one task
-- …and 10 more
+- partial house layout
+- no apps/ at the repository root
 
-## `smoke_test` — ok
+## `smoke_test` — unprovable
 
-- scripts/tests/check.test.ts in the repository
-- run by ./bin/check exited 0 at head (11.0s)
+- packages/nexus-core/tests/smoke.rs in the repository
+- ./bin/check at head: red, exit 1 (14.7s)
 
 ## `env_example` — ok
 
@@ -67,16 +62,20 @@
 
 ## `agents_md` — ok
 
-- AGENTS.md established
+- AGENTS.md already present, left alone
 
 ## `per_workspace_brains` — ok
 
-- scripts/CLAUDE.md established
+- scripts/CLAUDE.md already present, left alone
+- packages/genres/CLAUDE.md already present, left alone
+- packages/nexus-core/CLAUDE.md already present, left alone
+- packages/nexus-hal/CLAUDE.md already present, left alone
+- packages/nexus-agent/CLAUDE.md already present, left alone
 
 ## `docs_readme` — ok
 
 - docs/README.md already present, left alone
 
-## `gate_proved` — ok
+## `gate_proved` — unprovable
 
-- ./bin/check exited 0 at head (11.0s)
+- ./bin/check at head: red, exit 1 (14.7s)
