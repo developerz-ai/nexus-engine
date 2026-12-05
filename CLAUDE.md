@@ -11,7 +11,7 @@ Every agent run on this repository loads this file as its project brain. Read th
 |---|---|
 | Spec first | New behavior starts in `docs/specs/`; use `docs/guides/spec-format.md`. |
 | Contract at boundaries | Before a cross-system change, add or revise `docs/contracts/`. |
-| Pipeline | Follow `spec → contract → impl → test`; ship appropriate unit, integration, scenario, property, and visual tests. |
+| Pipeline | Follow `spec → contract → impl → test`; ship unit, integration, and scenario tests, plus property and visual tests where applicable. |
 | Scope | Extend through crates, plugins, mods, scripts, RPC, or editor overrides. Do not modify engine core without an ADR. |
 | Parallel work | Split independent work by disjoint paths. Do not use worktrees. Keep shared roots with the coordinator. |
 | Verification | Run the narrowest relevant check while working, then `./bin/check` before delivery. |
@@ -87,8 +87,8 @@ Cargo members are under `packages/`, `games/`, and `tools/`; the Rust SDK member
 | 9 | Deterministic replay | Same seed and input yield byte-identical state. |
 | 10 | Structured errors only | No string-only shipped errors. |
 | 11 | Telemetry by default | Systems emit per-frame structured traces. |
-| 12 | Tests ship with code | Add suitable tests with implementation. |
-| 13 | Agent-editor RPC parity | Each editor operation has an agent JSON-RPC method. |
+| 12 | Tests ship with code | Add unit, integration, and scenario tests with implementation; add property and visual tests where applicable. |
+| 13 | Agent-editor RPC parity | Editor operations and editor-surface agent JSON-RPC methods map one-to-one; headless-only methods are exempt. |
 | 14 | Opt-in modularity | Games compile only declared `Nexus.toml` modules. |
 | 15 | Extend, do not fork | Use supported extension points before core changes. |
 
@@ -101,7 +101,7 @@ The canonical laws are `docs/architecture/01-principles.md`. A law violation is 
 | Spec | New behavior starts in `docs/specs/`; use `docs/guides/spec-format.md`. |
 | Contract | Cross-system interfaces require `docs/contracts/`; use `.claude/commands/contract.md`. |
 | Impl | Change only the owner area declared by the governing spec. |
-| Test | Add appropriate unit, integration, scenario, property, and visual tests. |
+| Test | Add unit, integration, and scenario tests; add property and visual tests where applicable. |
 
 ## Subagent Fleet — Routing Table
 
