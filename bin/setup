@@ -247,7 +247,7 @@ install_prebuilt() {
   local tmp archive expected actual matches bin sha_url
   if [ "$tool" = shellcheck ]; then
     local key="shellcheck_sha256_${gate_os}_${gate_cpu}"
-    expected="$(awk -F'"' -v key="$key" '$1 ~ "^[[:space:]]*" key "[[:space:]]*=" {print $2; exit}' scripts/lib/versions.toml)" || return 1
+    expected="$(awk -F'"' -v key="$key" '$0 ~ "^[[:space:]]*" key "[[:space:]]*=[[:space:]]*\"[0-9a-f]+\"[[:space:]]*(#.*)?$" {print $2; exit}' scripts/lib/versions.toml)" || return 1
     if ! [[ "$expected" =~ ^[0-9a-f]{64}$ ]]; then
       echo "bin/setup: scripts/lib/versions.toml pins no valid checksum for shellcheck $shellcheck_asset" >&2
       return 1

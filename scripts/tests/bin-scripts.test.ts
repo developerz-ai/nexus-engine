@@ -28,10 +28,6 @@ import { REPO_ROOT } from './helpers';
 
 const BIN_DIR = join(REPO_ROOT, 'bin');
 
-// A PATH without cargo, bun or rustup in it. The scripts under test have to
-// find those tools in the fake $HOME on their own.
-const BARE_PATH = '';
-
 // The JSON packages/nexus-cli prints (packages/nexus-cli/src/main.rs).
 const NEXUS_CLI_JSON =
   '{"tool":"nexus","version":"0.1.0","status":"stub","spec":"docs/game-template/cli.md"}';
@@ -263,6 +259,7 @@ function sharedContext(options: FixtureOptions = {}): Sandbox {
     'tar',
     'tr',
     'uname',
+    'xz',
   ]) {
     const binary = Bun.which(tool);
     if (binary) symlinkSync(binary, join(systemBin, tool));
@@ -290,7 +287,7 @@ function sharedContext(options: FixtureOptions = {}): Sandbox {
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
     HOME: home,
-    PATH: `${systemBin}:${BARE_PATH}`,
+    PATH: systemBin,
     STUB_LOG: log,
     STUB_CARGO_FAIL: options.cargoFail ?? '',
     STUB_BUN_FAIL: options.bunFail ?? '',
@@ -668,7 +665,7 @@ describe('bin scripts', () => {
     }
   });
 
-  for (const state of ['verified', 'tampered', 'missing', 'malformed', 'installed']) {
+  for (const state of ['verified', 'tampered', 'missing', 'malformed', 'unclosed', 'installed']) {
     it(`bin/setup enforces the ShellCheck archive pin: ${state}`, async () => {
       const sandbox = sharedContext({ omit: state === 'installed' ? [] : ['shellcheck'] });
       try {
@@ -680,15 +677,17 @@ describe('bin scripts', () => {
         for (const pin of ['rust-toolchain.toml', 'scripts/.bun-version']) {
           symlinkSync(join(REPO_ROOT, pin), join(root, pin));
         }
-        const archive = join(root, 'release.tar');
+        const archive = join(root, 'release.tar.xz');
         writeStub(join(bin, 'shellcheck'), STUB_SHELLCHECK);
-        execFileSync('tar', ['cf', archive, '-C', bin, 'shellcheck']);
+        execFileSync('tar', ['cJf', archive, '-C', bin, 'shellcheck']);
         const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
         if (state === 'tampered') appendFileSync(archive, 'changed');
         const pins = 'scripts/lib/versions.toml';
         const versions = readFileSync(join(REPO_ROOT, pins), 'utf8');
         const replacement = state === 'malformed' ? 'invalid' : digest;
-        const line = ['missing', 'installed'].includes(state) ? '' : `$1 = "${replacement}"`;
+        const line = ['missing', 'installed'].includes(state)
+          ? ''
+          : `$1 = "${replacement}${state === 'unclosed' ? '' : '"'}`;
         const fixturePins = versions.replace(/^(shellcheck_sha256_\w+) = .*$/gm, line);
         writeFileSync(join(root, pins), fixturePins);
         sandbox.env.STUB_ARCHIVE = archive;
@@ -713,6 +712,86 @@ describe('bin scripts', () => {
         rmSync(sandbox.root, { recursive: true, force: true });
       }
     });
+  }
+
+  it('bin/setup accepts PATH-only ShellCheck without checksum pins', async () => {
+    const sandbox = sharedContext({ omit: ['shellcheck'], okCurl: true });
+    try {
+      const { root, home } = sandbox;
+      const bin = join(root, 'bin');
+      mkdirSync(bin);
+      writeStub(join(bin, 'setup'), readFileSync(join(BIN_DIR, 'setup'), 'utf8'));
+      mkdirSync(join(root, 'scripts/lib'), { recursive: true });
+      for (const pin of ['rust-toolchain.toml', 'scripts/.bun-version']) {
+        symlinkSync(join(REPO_ROOT, pin), join(root, pin));
+      }
+      const versions = readFileSync(join(REPO_ROOT, 'scripts/lib/versions.toml'), 'utf8');
+      writeFileSync(
+        join(root, 'scripts/lib/versions.toml'),
+        versions.replace(/^shellcheck_sha256_\w+ = .*$/gm, ''),
+      );
+      writeStub(join(home, '.bun/bin/shellcheck'), STUB_SHELLCHECK);
+      const result = await runScript('setup', sandbox, bin);
+      expect(result.exitCode).toBe(0);
+      expect(calls(sandbox).some((call) => call.startsWith('curl '))).toBe(false);
+      expect(calls(sandbox)).toContain('bun install --frozen-lockfile');
+    } finally {
+      rmSync(sandbox.root, { recursive: true, force: true });
+    }
+  });
+
+  for (const os of ['linux', 'darwin']) {
+    for (const cpu of ['x86_64', 'aarch64']) {
+      it(`bin/setup selects the ${os}.${cpu} ShellCheck archive and pin`, async () => {
+        const sandbox = sharedContext({ omit: ['shellcheck'], okCurl: true });
+        try {
+          const { root } = sandbox;
+          const bin = join(root, 'bin');
+          mkdirSync(bin);
+          writeStub(join(bin, 'setup'), readFileSync(join(BIN_DIR, 'setup'), 'utf8'));
+          mkdirSync(join(root, 'scripts/lib'), { recursive: true });
+          for (const pin of ['rust-toolchain.toml', 'scripts/.bun-version']) {
+            symlinkSync(join(REPO_ROOT, pin), join(root, pin));
+          }
+          const digests: Record<string, string> = {};
+          for (const platform of [
+            'linux_x86_64',
+            'linux_aarch64',
+            'darwin_x86_64',
+            'darwin_aarch64',
+          ]) {
+            const archive = join(root, `${platform}.tar.xz`);
+            writeStub(join(bin, 'shellcheck'), `${STUB_SHELLCHECK}\n# ${platform}\n`);
+            execFileSync('tar', ['cJf', archive, '-C', bin, 'shellcheck']);
+            digests[platform] = createHash('sha256').update(readFileSync(archive)).digest('hex');
+          }
+          const versions = readFileSync(join(REPO_ROOT, 'scripts/lib/versions.toml'), 'utf8');
+          writeFileSync(
+            join(root, 'scripts/lib/versions.toml'),
+            versions.replace(
+              /^(shellcheck_sha256_(\w+)) = .*$/gm,
+              (_line, key: string, platform: string) => `${key} = "${digests[platform]}"`,
+            ),
+          );
+          sandbox.env.STUB_ARCHIVE = join(root, `${os}_${cpu}.tar.xz`);
+          rmSync(join(root, 'system-bin/uname'), { force: true });
+          writeStub(
+            join(root, 'system-bin/uname'),
+            `#!/bin/sh\ncase "$1" in -s) echo ${os === 'linux' ? 'Linux' : 'Darwin'} ;; -m) echo ${cpu} ;; esac\n`,
+          );
+          const result = await runScript('setup', sandbox, bin);
+          expect(result.exitCode).toBe(0);
+          const downloads = calls(sandbox).filter((call) => call.startsWith('curl '));
+          expect(downloads).toHaveLength(1);
+          expect(downloads[0]).toEndWith(
+            `https://github.com/koalaman/shellcheck/releases/download/v0.10.0/shellcheck-v0.10.0.${os}.${cpu}.tar.xz`,
+          );
+          expect(calls(sandbox)).toContain('bun install --frozen-lockfile');
+        } finally {
+          rmSync(sandbox.root, { recursive: true, force: true });
+        }
+      });
+    }
   }
 
   it('bin/setup exits 69 when copying a PATH tool next to the cargo shims fails', async () => {
