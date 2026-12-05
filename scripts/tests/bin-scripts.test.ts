@@ -558,6 +558,34 @@ describe('bin scripts', () => {
     }
   });
 
+  for (const [range, floor] of [
+    ['>=1.3.0 >=1.4.4', '1.4.4'],
+    ['>=1.4.4 >=1.3.0', '1.4.4'],
+    ['>=2.0.0 || >=1.4.4 >=1.3.0', '1.4.4'],
+    ['>=1.9.9 >=2.0.0', '2.0.0'],
+  ]) {
+    it(`bin/setup selects the floor ${floor} from ${range}`, async () => {
+      const sandbox = sharedContext({ omit: ['bun'], failCurl: true });
+      try {
+        const repo = join(sandbox.root, 'repo');
+        mkdirSync(join(repo, 'bin'), { recursive: true });
+        writeStub(join(repo, 'bin', 'setup'), readFileSync(join(BIN_DIR, 'setup'), 'utf8'));
+        writeFileSync(join(repo, 'package.json'), JSON.stringify({ engines: { bun: range } }));
+        const proc = Bun.spawn({
+          cmd: [join(repo, 'bin', 'setup')],
+          env: sandbox.env,
+          stdout: 'pipe',
+          stderr: 'pipe',
+        });
+        const stderr = await new Response(proc.stderr).text();
+        expect(await proc.exited).toBe(69);
+        expect(stderr).toContain(`could not install bun ${floor}`);
+      } finally {
+        rmSync(sandbox.root, { recursive: true, force: true });
+      }
+    });
+  }
+
   it('bin/setup continues when optional ruff cannot be provisioned', async () => {
     const sandbox = sharedContext({ omit: ['ruff'], failCurl: true });
     try {

@@ -11,6 +11,13 @@ export PATH="$HOME/.cargo/bin:$HOME/.bun/bin:$PATH"
 CARGO_BIN_DIR="$HOME/.cargo/bin"
 BUN_BIN_DIR="$HOME/.bun/bin"
 
+# shellcheck 0.10.0 (the pin in scripts/lib/versions.toml) publishes no checksum
+# beside its release archive, so install_prebuilt must refuse it. Debian/Ubuntu
+# ship a verified package; ensure_gate_tool keeps a shellcheck already on PATH.
+if ! command -v shellcheck >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+  (dpkg -s shellcheck >/dev/null 2>&1 || (sudo -n apt-get update && sudo -n apt-get install -y --no-install-recommends shellcheck))
+fi
+
 # ── bun ─────────────────────────────────────────────────────────────────────
 # The floor is the exact pin in scripts/.bun-version (the scripts workspace is
 # the bun consumer); a root .bun-version and a root package.json engines.bun
@@ -33,7 +40,10 @@ if [ -z "$bun_floor" ] && [ -f package.json ]; then
     function part(p) { return (p == "" || p ~ /^[xX*]$/) ? 0 : p }
     function cmp(a, b,   x, y, i) {
       split(a, x, "."); split(b, y, ".")
-      for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) return -1; if (x[i] + 0 > y[i] + 0) return 1 }
+      for (i = 1; i <= 3; i++) {
+        if (x[i] + 0 < y[i] + 0) return -1
+        if (x[i] + 0 > y[i] + 0) return 1
+      }
       return 0
     }
     {
@@ -194,6 +204,13 @@ if [ -z "$deny_version" ]; then
   deny_version="0.16.2"
   echo "bin/setup: scripts/lib/versions.toml pins no cargo-deny; using $deny_version" >&2
 fi
+# cargo-deny 0.16.2 cannot parse CVSS 4.0 entries in today's rustsec advisory
+# DB, so `cargo deny check` in bin/check fails. Keep a version that can parse it.
+deny_floor="0.22.3"
+if [ "$(printf '%s\n%s\n' "$deny_floor" "$deny_version" | sort -V | head -n1)" != "$deny_floor" ]; then
+  echo "bin/setup: bumping cargo-deny $deny_version to $deny_floor (CVSS 4.0 advisories)" >&2
+  deny_version="$deny_floor"
+fi
 if [ -z "$shellcheck_version" ]; then
   shellcheck_version="0.10.0"
   echo "bin/setup: scripts/lib/versions.toml pins no shellcheck; using $shellcheck_version" >&2
@@ -313,12 +330,18 @@ install_prebuilt() {
 # reported and the setup fails.
 ensure_gate_tool() {
   local tool="$1" version="$2" url="$3"
-  local dest="$CARGO_BIN_DIR/$tool" found
+  local dest="$CARGO_BIN_DIR/$tool" found found_ver
   if [ -x "$dest" ]; then
     echo "bin/setup: $tool already installed at $dest" >&2
     return 0
   fi
   found="$(command -v "$tool" 2>/dev/null || true)"
+  if [ "$tool" = "cargo-deny" ] && [ -n "$found" ]; then
+    found_ver="$("$found" --version 2>/dev/null | awk '{print $NF}')"
+    if [ -z "$found_ver" ] || [ "$(printf '%s\n%s\n' "$deny_floor" "$found_ver" | sort -V | head -n1)" != "$deny_floor" ]; then
+      found=""
+    fi
+  fi
   if [ -n "$found" ]; then
     echo "bin/setup: $tool already on PATH at $found" >&2
     # Keep the gate's tool location stable: a plain file can be copied next to
