@@ -30,7 +30,7 @@ Rust 1.95 · edition 2021 · MSRV 1.95: wgpu 29 · rapier2d/3d 0.32 · glam 0.32
 | Command | Effect |
 |---|---|
 | `./bin/setup` | rustup + channel, bun, cargo-nextest/cargo-deny, `bun install --frozen-lockfile`. Exit 69 = tool missing. |
-| `./bin/check` | THE gate. Exit 69 = gate tool missing. Full gate: `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo check --workspace --all-targets`; `cargo nextest run --workspace --profile ci`; `cargo deny check`; then `(cd scripts; bun test; bun x biome check .)`. SPDX sweep on `crates/`, `packages/`, `scripts/`, `docs/`, `.github/` (first 15 lines; exemptions for lockfiles/binaries/pins). `cargo audit` advisory nonblocking. |
+| `./bin/check` | THE gate. Exit 69 = gate tool missing. Full gate: `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo check --workspace --all-targets`; `cargo nextest run --workspace --profile ci`; `cargo deny check`; then `(cd scripts; bun test; bun x biome check .)`. SPDX sweep on `crates/`, `packages/`, `scripts/`, `docs/`, `.github/` (first 15 lines; exemptions for generated files, lockfiles, binaries and pins; tracked-file policy in `.github/workflows/ci.yml:297-334`). `cargo audit` advisory nonblocking. |
 | `./bin/dev` | `cargo run -p nexus-cli --` |
 | `./bin/stop` | no-op |
 | `bun run scripts/check` | TS gate set: fmt · clippy · biome · shellcheck · deny. ruff/naga opt-in via `--only`. |
@@ -40,7 +40,7 @@ Rust 1.95 · edition 2021 · MSRV 1.95: wgpu 29 · rapier2d/3d 0.32 · glam 0.32
 | Path | Count | Contents |
 |---|---|---|
 | `crates/` | 0 | empty — both remaining system crates relocated to `packages/` |
-| `packages/` | 35 | 1 system crate + core + 12 relocated + `nexus-assets` + `nexus-net` + `nexus-physics` + `nexus-renderer` + `nexus-agent` + `nexus-cli` + `nexus-editor` + `nexus-engine` + `nexus-script` + `nexus-merge` + `packages/sdks/nexus-agent-sdk-rs` + `packages/genres/` 16 + `styles/` 5 |
+| `packages/` | 35 | 13 system crates + 1 Rust SDK (`packages/sdks/nexus-agent-sdk-rs`) + 16 genre crates (`packages/genres/`) + 5 style crates (`packages/styles/`) |
 | system crates | 13 | `nexus-core` · `nexus-hal` · `nexus-assets` · `nexus-renderer` · `nexus-physics` · `nexus-audio` · `nexus-net` · `nexus-script` · `nexus-agent` · `nexus-editor` · `nexus-cli` · `nexus-merge` · `nexus-engine` |
 | `games/` | 4 | `nexus-fps` · `nexus-platformer` · `nexus-rpg` · `nexus-rts` |
 | `tools/` | 2 | `nexus-codegen` · `nexus-scenario` |
@@ -48,7 +48,7 @@ Rust 1.95 · edition 2021 · MSRV 1.95: wgpu 29 · rapier2d/3d 0.32 · glam 0.32
 | `docs/` | 413 `.md` | `architecture/` · `specs/` · `contracts/` · `guides/` · `prior-art/` · `game-template/` · `games/` |
 | `.claude/` | 119 / 14 / 15 | agents / commands / skills |
 
-Cargo workspace = `crates/` + `packages/` + `games/` + `tools/` (`Cargo.toml:10-30`). Bun workspace = `scripts/` + `packages/nexus-hal/` + `genres/` + `nexus-agent/` + `styles/*` (adapters add no JS; `packages/styles/*` matches nothing).
+Cargo workspace = `crates/` + `packages/` + `games/` + `tools/` (`Cargo.toml:10-30`). Bun workspace = `scripts/` + `packages/nexus-hal/` + `packages/genres/` + `packages/nexus-agent/` + `packages/styles/*` (adapters add no JS; `packages/styles/*` matches nothing). The Rust SDK is Cargo-only; the deferred Python SDK is outside the workspace.
 
 ## Conventions
 | Rule | Where |
@@ -78,11 +78,11 @@ Cargo workspace = `crates/` + `packages/` + `games/` + `tools/` (`Cargo.toml:10-
 | 10 | Structured errors only | no string-only errors in shipped code |
 | 11 | Telemetry by default | every system emits per-frame structured trace |
 | 12 | Tests ship with code | PR adds impl → PR adds unit + integration + scenario |
-| 13 | Agent–Editor RPC parity | every editor button = one agent RPC; auditor blocks orphans |
+| 13 | Agent–Editor RPC parity | every editor button = one agent RPC; review must reject orphans; automated auditor planned |
 | 14 | Opt-in modularity | no game compiles code it does not declare in `Nexus.toml` |
 | 15 | Extend, don't fork | engine-core src untouched without an ADR; use a crate / plugin / mod / script / RPC / editor override |
 
-A PR that violates a law is rejected by `nexus-merge` without human review.
+All laws are mandatory in review. Automated enforcement is not complete: the Law 13 parity auditor is planned, so reviewers must check parity rather than rely on a CI rejection.
 
 **Editor scope, MCP, and parity.** Editor narrow on purpose — quick-load + place + inspect + scrub + telemetry. NOT a code editor. NOT a long-form authoring suite. Every editor operation = one agent JSON-RPC method. CI auditor blocking orphan buttons/RPCs (Law 13) is **PLANNED, not installed** — `scripts/check-rpc-parity` absent, no parity gate in `scripts/check`, and the spec (`docs/specs/editor/rpc-parity.md:98`) describes a tool not yet landed. The MCP server (`docs/specs/agent/mcp-server.md`) is the public interop layer — one server, every MCP host. Code editing lives in VS Code / Cursor / Zed via post-v1.0 extensions (`docs/specs/editor/vscode-extension.md`, `docs/specs/editor/zed-extension.md`).
 
@@ -95,7 +95,7 @@ A PR that violates a law is rejected by `nexus-merge` without human review.
 4. **Test.** `test-author` adds unit + integration + scenario + property + visual (where applicable). Coverage floor per `docs/guides/testing/coverage.md`.
 
 ## Subagent Fleet (119 agents · 14 commands · 15 skills)
-Independent tasks → dispatch N subagents in **one message**. Never serialize unless a downstream task needs an upstream artifact. Never `isolation: worktree`. After every parallel batch → `integration-resolver`.
+Every task routes to a subagent. Independent tasks → dispatch N subagents in **one message**. Never serialize unless a downstream task needs an upstream artifact. Never `isolation: worktree`. After every parallel batch → `integration-resolver`.
 
 Invoke via `Agent({ subagent_type: "<name>", prompt: "<task>" })`. Frontmatter `description` is the routing key (`docs/guides/subagent-fleet.md:68`).
 
@@ -131,7 +131,7 @@ Every PR driven end-to-end by `.claude/skills/babysit-pr/`. Mastermind invokes i
 |---|---|
 | `open-pr` | open PR from current branch (CC title + spec body + scenario list + bench deltas) |
 | `wait-for-ci` | block until checks finish; emit JSON verdict; handle reruns + timeout |
-| `wait-for-coderabbit` | block until `coderabbitai[bot]` posts review; re-trigger via @coderabbitai review |
+| `wait-for-coderabbit` | block until `coderabbitai[bot]` or `coderabbitai` posts review; re-trigger via @coderabbitai review |
 | `coderabbit-triage` | classify each CR thread; emit accept/reject/discuss/resolve plan |
 | `coderabbit-reply` | post threaded replies; rejection template cites principle anchor |
 | `coderabbit-resolve` | mark threads resolved via GraphQL `resolveReviewThread` (REST cannot) |
@@ -142,7 +142,7 @@ Every PR driven end-to-end by `.claude/skills/babysit-pr/`. Mastermind invokes i
 | `pr-merge` | gate-check + squash-merge + delete branch + release-note line |
 | `pr-changelog` | Keep-a-Changelog entry from Conventional Commit title + spec ref |
 
-CodeRabbit posts as `coderabbitai[bot]`. **REST cannot resolve review threads** — use GraphQL `resolveReviewThread` (`.claude/skills/gh-graphql-helpers/SKILL.md` recipe #3). `nexus-merge` bot may approve in lieu of human review (`docs/guides/merge-system.md`).
+CodeRabbit posts as `coderabbitai[bot]` or `coderabbitai` on some API surfaces; check both. **REST cannot resolve review threads** — use GraphQL `resolveReviewThread` (`.claude/skills/gh-graphql-helpers/SKILL.md` recipe #3). `nexus-merge` bot may approve in lieu of human review (`docs/guides/merge-system.md`).
 
 Kill-switch: 3 CR rounds without convergence → open `[ESCALATE]` issue, exit loop · CI red 2× same root cause → route to `ci-engineer`, pause pushes · merge conflict 2× same loop → route to `architect`, tag `needs-design-review` · touches `docs/architecture/00-vision.md` or `docs/architecture/01-principles.md` → require human + ADR, no auto-merge.
 
@@ -160,7 +160,7 @@ Federated **index + curation + verification** layer — not storage. Crates on c
 Every CLI under `scripts/` is tested, parameterized, JSON-emitting, registered in `scripts/manifest.toml`. Agent-readable index is `scripts/index.json` (regenerate with `scripts/index-scripts`). Overview: `docs/specs/scripts/overview.md`. `nexus add` is **declared, not implemented** — manifest entry `scripts/manifest.toml:341` + `scripts/index.json:1283`; no shim and no `bin/` script in this checkout. Pipeline spec: `docs/specs/scripts/nexus-add-resolution.md`.
 
 ## Solved-problems catalog
-Voxel, falling-sand, 100k-unit RTS, seamless MMO, GPU fluid, destruction, deformable terrain, weather, procgen, sim, rhythm, text-heavy, 4X, 2.5D, heavy particles — SOLVED, modular, composable. The dev composes; engine work is already done. Catalog + cost equation + decision tree: `docs/architecture/08-compose-dont-build.md`. Recipes: `docs/guides/recipes/`. "I want a game like X" → `onboarding-coach` → match recipe → `nexus-cli-engineer` runs `nexus new --template`. Never greenfield engine code; always compose.
+Voxel, falling-sand, 100k-unit RTS, seamless MMO, GPU fluid, destruction, deformable terrain, weather, procgen, sim, rhythm, text-heavy, 4X, 2.5D and heavy particles have established techniques to compose. This is a catalog of approaches, not a claim that their implementations are available here: engine crates in this checkout are Phase 0 stubs. Catalog + cost equation + decision tree: `docs/architecture/08-compose-dont-build.md`. Recipes: `docs/guides/recipes/`. Match a game idea to a recipe and verify implementation status before relying on it.
 
 ## Modding
 Every Nexus game ships moddable to 100% by default → `docs/specs/mods/overview.md`. Docs map: `docs/specs/mods/` (format, manifest, SDK, lifecycle, sandbox, save compat, MP sync, TC, hot reload, native v2.0, permissions, anti-cheat, accessibility, NSFW, telemetry) · `docs/guides/mods/marketplaces/` (steam-workshop, mod-io, thunderstore, nexus-mods, curseforge, itch-io, self-hosted, nexus-hub, decision-matrix) · `docs/guides/mods/authoring/` (quickstart, templates, editor, test-harness, debugging, perf, i18n, ai-assisted, packaging, publishing, versioning) · `docs/guides/mods/players/` (install, profiles, conflicts, permissions-ui, safety, sharing-saves) · `docs/guides/mods/economy/` (overview, free-mods, paid-mods, marketplace-cut-comparison, legal) · `docs/guides/mods/famous-mods-as-tests.md` (aspirational bar) · `docs/guides/mods/agent-recipes.md` (decision tables for `nexus-coder` mod-authoring) · `docs/guides/mods/integrations-matrix.md` (per-marketplace × per-capability).
