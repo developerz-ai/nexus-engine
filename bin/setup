@@ -106,7 +106,7 @@ if [ -n "$bun_short" ]; then
   # The release ships SHASUMS256.txt next to the archive; verify before install.
   if curl -fsSL --retry 3 -o "$bun_tmp/$bun_zip" "$bun_url/$bun_zip" &&
     curl -fsSL --retry 3 -o "$bun_tmp/SHASUMS256.txt" "$bun_url/SHASUMS256.txt" &&
-    grep " $bun_zip\$" "$bun_tmp/SHASUMS256.txt" > "$bun_tmp/expected" &&
+    grep " $bun_zip$" "$bun_tmp/SHASUMS256.txt" > "$bun_tmp/expected" &&
     (cd "$bun_tmp" && $bun_sha -c expected) &&
     unzip -q -o "$bun_tmp/$bun_zip" -d "$bun_tmp"; then
     mkdir -p "$BUN_BIN_DIR"
@@ -238,6 +238,33 @@ sha256_of() {
   fi
 }
 
+# shellcheck releases publish no .sha256/.sha256sum sidecar, so their v0.10.0
+# archives are pinned in scripts/lib/versions.toml. Require exactly one
+# well-formed assignment: a quoted 64-lowercase-hex digest with its closing
+# quote, optionally followed by a comment. A missing, truncated or duplicated
+# pin blocks setup. Print the digest on stdout; errors go to stderr.
+read_shellcheck_pin() {
+  local versions_file="scripts/lib/versions.toml"
+  local key="shellcheck_sha256_${gate_os}_${gate_cpu}"
+  local match count digest
+  if [ ! -f "$versions_file" ]; then
+    echo "bin/setup: $versions_file missing; refusing unverified shellcheck install" >&2
+    return 1
+  fi
+  match="$(grep -E "^[[:space:]]*${key}[[:space:]]*=[[:space:]]*\"[0-9a-f]{64}\"([[:space:]]+(#.*)?)?[[:space:]]*$" "$versions_file" || true)"
+  count="$(printf '%s\n' "$match" | grep -c .)"
+  if [ "$count" -ne 1 ]; then
+    echo "bin/setup: shellcheck pin $key missing, malformed or duplicated ($count matches); refusing unverified install" >&2
+    return 1
+  fi
+  digest="$(printf '%s' "$match" | sed -E 's/^[^=]*=[[:space:]]*"([0-9a-f]{64})".*/\1/')"
+  if [ "${#digest}" -ne 64 ]; then
+    echo "bin/setup: shellcheck pin $key malformed; refusing unverified install" >&2
+    return 1
+  fi
+  printf '%s' "$digest"
+}
+
 # Install one gate tool from its prebuilt release archive. Non-zero when the
 # download, the checksum, the extraction or the install into $CARGO_BIN_DIR
 # fails — every step is checked explicitly, because this function runs under a
@@ -245,6 +272,12 @@ sha256_of() {
 install_prebuilt() {
   local tool="$1" version="$2" url="$3"
   local tmp archive expected actual matches bin sha_url
+  # Resolve the trusted checksum before downloading anything: a bad pin must
+  # stop setup without even fetching the archive.
+  expected=""
+  if [ "$tool" = "shellcheck" ]; then
+    expected="$(read_shellcheck_pin)" || return 1
+  fi
   tmp="$(mktemp -d)" || return 1
   archive="$tmp/$(basename "$url")"
   echo "bin/setup: downloading $tool $version ($url)" >&2
@@ -252,16 +285,17 @@ install_prebuilt() {
     rm -rf "$tmp"
     return 1
   fi
-  # The release publishes a checksum beside the archive; verification is
-  # mandatory because this archive installs an executable on PATH.
-  # Covers both naming styles in play: `<asset>.sha256` and `<asset>.sha256sum`.
-  expected=""
-  for sha_url in "${url%.tar.*}.sha256" "${url%.tar.*}.sha256sum" "${url}.sha256" "${url}.sha256sum"; do
-    if curl -fsSL --retry 2 --max-time 60 -o "$tmp/expected.sha256" "$sha_url" 2>/dev/null; then
-      expected="$(awk 'NF {print $1; exit}' "$tmp/expected.sha256")"
-      break
-    fi
-  done
+  # Every other release publishes a checksum beside the archive; verification
+  # is mandatory because this archive installs an executable on PATH. Covers
+  # both naming styles in play: `<asset>.sha256` and `<asset>.sha256sum`.
+  if [ "$tool" != "shellcheck" ]; then
+    for sha_url in "${url%.tar.*}.sha256" "${url%.tar.*}.sha256sum" "${url}.sha256" "${url}.sha256sum"; do
+      if curl -fsSL --retry 2 --max-time 60 -o "$tmp/expected.sha256" "$sha_url" 2>/dev/null; then
+        expected="$(awk 'NF {print $1; exit}' "$tmp/expected.sha256")"
+        break
+      fi
+    done
+  fi
   if [ -z "$expected" ]; then
     echo "bin/setup: no checksum available for $tool $version; refusing unverified archive" >&2
     rm -rf "$tmp"
@@ -308,9 +342,9 @@ install_prebuilt() {
 }
 
 # Make sure one gate tool is runnable: keep what is already in
-# $HOME/.cargo/bin, then keep what is already on PATH, then take the prebuilt
-# archive. Gate tools are never built from source: a failed download is
-# reported and the setup fails.
+# $HOME/.cargo/bin, then keep what is already on PATH (with version check for
+# shellcheck), then take the prebuilt archive. Gate tools are never built from
+# source: a failed download is reported and the setup fails.
 ensure_gate_tool() {
   local tool="$1" version="$2" url="$3"
   local dest="$CARGO_BIN_DIR/$tool" found
@@ -321,21 +355,55 @@ ensure_gate_tool() {
   found="$(command -v "$tool" 2>/dev/null || true)"
   if [ -n "$found" ]; then
     echo "bin/setup: $tool already on PATH at $found" >&2
-    # Keep the gate's tool location stable: a plain file can be copied next to
-    # the cargo shims; a shim (symlink) is left where it is.
-    if [ -f "$found" ] && [ ! -L "$found" ]; then
-      # Same suspended-errexit rule as install_prebuilt: a failed write here
-      # must reach the caller's `|| exit 69`, not vanish.
-      if ! mkdir -p "$CARGO_BIN_DIR"; then
-        echo "bin/setup: cannot create $CARGO_BIN_DIR to install $tool" >&2
-        return 1
+    # For shellcheck, verify the version matches the pinned version before
+    # accepting it. If it mismatches, fall through to install_prebuilt.
+    if [ "$tool" = "shellcheck" ]; then
+      local found_version
+      # Real `shellcheck --version` prints two lines, with the number on the
+      # second (`version: 0.10.0`); legacy releases put `ShellCheck 0.10.0` on
+      # the first. Read the `version:` line first, then the legacy first line,
+      # so an unparseable banner never silently passes the pin check.
+      found_version="$("$found" --version 2>/dev/null | awk '
+        /^[[:space:]]*version:[[:space:]]*/ { print $2; found=1; exit }
+        NR == 1 && !found && NF >= 2 { first = $2 }
+        END { if (!found && first != "") print first }
+      ')" || found_version=""
+      if [ -n "$found_version" ] && [ "$found_version" != "$version" ]; then
+        echo "bin/setup: shellcheck version $found_version on PATH does not match pinned $version; will install pinned version" >&2
+      else
+        # Keep the gate's tool location stable: a plain file can be copied next to
+        # the cargo shims; a shim (symlink) is left where it is.
+        if [ -f "$found" ] && [ ! -L "$found" ]; then
+          # Same suspended-errexit rule as install_prebuilt: a failed write here
+          # must reach the caller's `|| exit 69`, not vanish.
+          if ! mkdir -p "$CARGO_BIN_DIR"; then
+            echo "bin/setup: cannot create $CARGO_BIN_DIR to install $tool" >&2
+            return 1
+          fi
+          if ! install -m 755 "$found" "$dest"; then
+            echo "bin/setup: could not write $dest" >&2
+            return 1
+          fi
+        fi
+        return 0
       fi
-      if ! install -m 755 "$found" "$dest"; then
-        echo "bin/setup: could not write $dest" >&2
-        return 1
+    else
+      # Keep the gate's tool location stable: a plain file can be copied next to
+      # the cargo shims; a shim (symlink) is left where it is.
+      if [ -f "$found" ] && [ ! -L "$found" ]; then
+        # Same suspended-errexit rule as install_prebuilt: a failed write here
+        # must reach the caller's `|| exit 69`, not vanish.
+        if ! mkdir -p "$CARGO_BIN_DIR"; then
+          echo "bin/setup: cannot create $CARGO_BIN_DIR to install $tool" >&2
+          return 1
+        fi
+        if ! install -m 755 "$found" "$dest"; then
+          echo "bin/setup: could not write $dest" >&2
+          return 1
+        fi
       fi
+      return 0
     fi
-    return 0
   fi
   if install_prebuilt "$tool" "$version" "$url"; then
     echo "bin/setup: installed $tool $version into $CARGO_BIN_DIR" >&2
