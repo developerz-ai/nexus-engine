@@ -191,9 +191,20 @@ if [ -z "$nextest_version" ]; then
   echo "bin/setup: scripts/lib/versions.toml pins no cargo-nextest; using $nextest_version" >&2
 fi
 if [ -z "$deny_version" ]; then
-  deny_version="0.16.2"
+  deny_version="0.19.0"
   echo "bin/setup: scripts/lib/versions.toml pins no cargo-deny; using $deny_version" >&2
 fi
+# bin/check hard-gates on `cargo deny check` (bin/check:34). cargo-deny 0.16.x
+# cannot parse CVSS 4.0 advisories from the current RustSec DB and aborts before
+# any license/ban/source check, so the gate tool must be 0.19.0 or newer. The
+# versions.toml pin is stale; override it here rather than in the shared pin
+# file, which other scripts consume.
+case "$deny_version" in
+  0.16.*|0.1[0-5].*|0.[0-9].*)
+    echo "bin/setup: raising stale cargo-deny pin $deny_version to 0.19.0 (CVSS 4.0 advisories)" >&2
+    deny_version="0.19.0"
+    ;;
+esac
 if [ -z "$shellcheck_version" ]; then
   shellcheck_version="0.10.0"
   echo "bin/setup: scripts/lib/versions.toml pins no shellcheck; using $shellcheck_version" >&2
