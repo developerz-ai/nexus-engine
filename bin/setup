@@ -220,17 +220,19 @@ shellcheck_asset="$gate_os.$gate_cpu"
 # Unlike the other gate tools, shellcheck publishes no checksum sidecar on its
 # v0.10.0 release. The verified digest for this os/cpu is pinned in
 # scripts/lib/versions.toml and used only when no sidecar is served. The pin
-# must be an exact 64-character lowercase hex digest, the /^[0-9a-f]{64}$/
-# shape. The pin test pins that shape in this file. The awk guard
-# below spells the class out as length plus a lowercase-hex-only test, which
-# also works on awk implementations without interval-expression support.
+# must be a quoted 64-character lowercase hex digest. The awk guard uses
+# length rather than interval expressions for portability.
 shellcheck_pin_key="shellcheck_sha256_${gate_os}_${gate_cpu}"
 shellcheck_pin="$(awk -v key="$shellcheck_pin_key" \
-  '{ line = $0; sub(/^[[:space:]]+/, "", line); split(line, parts, "=")
-     gsub(/^[[:space:]]+|[[:space:]]+$/, "", parts[1]); gsub(/[[:space:]]*"/, "", parts[2])
-     if (parts[1] == key && length(parts[2]) == 64 && parts[2] !~ /[^0-9a-f]/) {
-       print parts[2]; exit
-     } }' scripts/lib/versions.toml 2>/dev/null || true)"
+  '{ line = $0
+     if (line !~ "^[[:space:]]*" key "[[:space:]]*=") next
+     sub("^[[:space:]]*" key "[[:space:]]*=[[:space:]]*", "", line)
+     if (line !~ /^"[0-9a-f]+"[[:space:]]*$/) exit
+     sub(/[[:space:]]*$/, "", line)
+     digest = substr(line, 2, length(line) - 2)
+     if (length(digest) == 64) print digest
+     exit
+   }' scripts/lib/versions.toml 2>/dev/null || true)"
 if [ "$gate_os" = "darwin" ]; then
   nextest_triple="universal-apple-darwin"
   deny_triple="$gate_cpu-apple-darwin"
