@@ -2,10 +2,10 @@
 
 > This card is the repository's own — established by the developerz.ai maintainer agent for the maintainers of this repository; each onboarding run rewrites the file whole, the latest run wins, and the same card is stored on the platform.
 
-- Run: `run_fd363ef02984436781acb17e85adfc0a`
-- Computed: 2026-12-13T23:42:39.954Z
+- Run: `run_439ba2670ba3498ba538cda5a8c5ea8e`
+- Computed: 2026-12-14T18:26:21.748Z
 - Proof: **proved** — every command ran green at head.
-- Score: 12 of 15 items ok
+- Score: 13 of 15 items ok
 
 ## `policy` — ok
 
@@ -26,7 +26,7 @@
 
 ## `scripts` — ok
 
-- bin/setup repaired
+- bin/setup already present, left alone
 - bin/dev already present, left alone
 - bin/check already present, left alone
 - bin/stop already present, left alone
@@ -43,8 +43,8 @@
 
 ## `access` — gap
 
-- landed 2 of 7 asked: SENTRY_ACCESS_TOKEN, SENTRY_HOST
-- still missing: OPENROUTER_API_KEY, NX_LOG_LEVEL, NX_REPLAY_SEED, NX_RUSTC_WRAPPER, NX_TELEMETRY
+- landed 2 of 9 asked: SENTRY_ACCESS_TOKEN, SENTRY_HOST
+- still missing: OPENROUTER_API_KEY, ANTHROPIC_API_KEY, NX_LOG_LEVEL, NX_TELEMETRY, NX_REPLAY_SEED, NX_RUSTC_WRAPPER, GH_TOKEN
 
 ## `layout` — gap
 
@@ -53,8 +53,8 @@
 
 ## `smoke_test` — ok
 
-- packages/nexus-hal/tests/smoke.rs in the repository
-- run by ./bin/check exited 0 at head (9.8s)
+- scripts/tests/check.test.ts in the repository
+- run by ./bin/check exited 0 at head (8.5s)
 
 ## `env_example` — ok
 
@@ -64,10 +64,9 @@
 
 - AGENTS.md already present, left alone
 
-## `per_workspace_brains` — gap
+## `per_workspace_brains` — ok
 
-- The root Cargo workspace covers packages, games, and tools; the root Bun workspace declares scripts, nexus-hal, genres, nexus-agent, and a styles glob (Cargo.toml and package.json).
-- Root CLAUDE.md provides repository-wide guidance, and scripts/CLAUDE.md provides Bun scripts workspace guidance. Other workspace members have no dedicated CLAUDE.md; their guidance is repository-wide only.
+- scripts/CLAUDE.md already present, left alone
 
 ## `docs_readme` — ok
 
@@ -75,4 +74,4 @@
 
 ## `gate_proved` — ok
 
-- ./bin/check exited 0 at head (9.8s)
+- ./bin/check exited 0 at head (8.5s)
