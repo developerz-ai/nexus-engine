@@ -24,6 +24,14 @@ vitest     = "2.1.4"
 
 [bash]
 shellcheck = "0.10.0"
+# SHA-256 of the v0.10.0 .tar.xz release assets published by koalaman/shellcheck.
+# koalaman publishes no checksum sidecars, so bin/setup verifies against these
+# pins. Sources: ShellCheck release assets and the Pants shellcheck subsystem
+# (src/python/pants/backend/shell/lint/shellcheck/subsystem.py).
+shellcheck_sha256_linux_x86_64   = "6c881ab0698e4e6ea235245f22832860544f17ba386442fe7e9d629f8cbedf87"
+shellcheck_sha256_linux_aarch64  = "324a7e89de8fa2aed0d0c28f3dab59cf84c6d74264022c00c22af665ed1a09bb"
+shellcheck_sha256_darwin_x86_64  = "ef27684f23279d112d8ad84e0823642e43f838993bbb8c0963db9b58a90464c2"
+shellcheck_sha256_darwin_aarch64 = "bbd2f14826328eee7679da7221f2bc3afb011f6a928b848c80c321f6046ddf81"
 shfmt      = "3.10.0"
 bats-core  = "1.11.0"
 bats-assert = "2.1.0"
