@@ -5,7 +5,7 @@
 - Run: `run_fd363ef02984436781acb17e85adfc0a`
 - Computed: 2026-12-13T23:42:39.954Z
 - Proof: **proved** — every command ran green at head.
-- Score: 13 of 15 items ok
+- Score: 12 of 15 items ok
 
 ## `policy` — ok
 
@@ -64,10 +64,10 @@
 
 - AGENTS.md already present, left alone
 
-## `per_workspace_brains` — ok
+## `per_workspace_brains` — gap
 
-- single-package repository: 0 workspaces
-- CLAUDE.md already present, left alone
+- The root Cargo workspace covers packages, games, and tools; the root Bun workspace declares scripts, nexus-hal, genres, nexus-agent, and a styles glob (Cargo.toml and package.json).
+- Root CLAUDE.md provides repository-wide guidance, and scripts/CLAUDE.md provides Bun scripts workspace guidance. Other workspace members have no dedicated CLAUDE.md; their guidance is repository-wide only.
 
 ## `docs_readme` — ok
 
