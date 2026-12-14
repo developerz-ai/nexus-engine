@@ -174,7 +174,7 @@ fi
 # publish prebuilt release archives; building them from source is a ~10 minute
 # detour, so the archive is the only path — a failed download is a setup
 # failure, never a slower fallback.
-# shellcheck backs the default shellcheck gate over the `scripts/*` shebang
+# ShellCheck backs the default shellcheck gate over the `scripts/*` shebang
 # shims — without it `scripts/check` exits 5 on a clean checkout, so it is
 # provisioned here like the cargo subcommands are. ruff is not in the default
 # gate set (the checkout has no Python sources, so a default ruff gate could
@@ -212,11 +212,25 @@ case "$(uname -m)" in
   aarch64 | arm64) gate_cpu="aarch64" ;;
   *) echo "bin/setup: no prebuilt gate tools for $(uname -m)" >&2; exit 69 ;;
 esac
-# shellcheck names its assets `<os>.<cpu>` and ships .tar.xz; ruff ships the
+# ShellCheck names its assets `<os>.<cpu>` and ships .tar.xz; ruff ships the
 # Rust target triple as .tar.gz. Note the asymmetry: ruff's asset name carries
 # no version (the tag does), so the version must not be spliced in — a
 # `ruff-<version>-<triple>.tar.gz` URL is a 404 on every release.
 shellcheck_asset="$gate_os.$gate_cpu"
+# Unlike the other gate tools, shellcheck publishes no checksum sidecar on its
+# v0.10.0 release. The verified digest for this os/cpu is pinned in
+# scripts/lib/versions.toml and used only when no sidecar is served. The pin
+# must be an exact 64-character lowercase hex digest, the /^[0-9a-f]{64}$/
+# shape. The pin test pins that shape in this file. The awk guard
+# below spells the class out as length plus a lowercase-hex-only test, which
+# also works on awk implementations without interval-expression support.
+shellcheck_pin_key="shellcheck_sha256_${gate_os}_${gate_cpu}"
+shellcheck_pin="$(awk -v key="$shellcheck_pin_key" \
+  '{ line = $0; sub(/^[[:space:]]+/, "", line); split(line, parts, "=")
+     gsub(/^[[:space:]]+|[[:space:]]+$/, "", parts[1]); gsub(/[[:space:]]*"/, "", parts[2])
+     if (parts[1] == key && length(parts[2]) == 64 && parts[2] !~ /[^0-9a-f]/) {
+       print parts[2]; exit
+     } }' scripts/lib/versions.toml 2>/dev/null || true)"
 if [ "$gate_os" = "darwin" ]; then
   nextest_triple="universal-apple-darwin"
   deny_triple="$gate_cpu-apple-darwin"
@@ -243,7 +257,7 @@ sha256_of() {
 # fails — every step is checked explicitly, because this function runs under a
 # suspended errexit (its caller invokes it in an if condition).
 install_prebuilt() {
-  local tool="$1" version="$2" url="$3"
+  local tool="$1" version="$2" url="$3" pinned="${4:-}"
   local tmp archive expected actual matches bin sha_url
   tmp="$(mktemp -d)" || return 1
   archive="$tmp/$(basename "$url")"
@@ -262,8 +276,16 @@ install_prebuilt() {
       break
     fi
   done
+  if [ -z "$expected" ] && [ -n "$pinned" ]; then
+    expected="$pinned"
+  fi
   if [ -z "$expected" ]; then
-    echo "bin/setup: no checksum available for $tool $version; refusing unverified archive" >&2
+    if [ "$tool" = "shellcheck" ]; then
+      echo "bin/setup: no checksum available for $tool $version ($url); refusing unverified archive" >&2
+      echo "bin/setup: this release publishes no checksum sidecar; pin a SHA-256 digest as $shellcheck_pin_key in scripts/lib/versions.toml" >&2
+    else
+      echo "bin/setup: no checksum available for $tool $version; refusing unverified archive" >&2
+    fi
     rm -rf "$tmp"
     return 1
   fi
@@ -274,7 +296,7 @@ install_prebuilt() {
     return 1
   fi
   if [ "$expected" != "$actual" ]; then
-    echo "bin/setup: checksum mismatch for $tool $version" >&2
+    echo "bin/setup: checksum mismatch for $tool $version ($url)" >&2
     rm -rf "$tmp"
     return 1
   fi
@@ -312,7 +334,7 @@ install_prebuilt() {
 # archive. Gate tools are never built from source: a failed download is
 # reported and the setup fails.
 ensure_gate_tool() {
-  local tool="$1" version="$2" url="$3"
+  local tool="$1" version="$2" url="$3" pinned="${4:-}"
   local dest="$CARGO_BIN_DIR/$tool" found
   if [ -x "$dest" ]; then
     echo "bin/setup: $tool already installed at $dest" >&2
@@ -337,7 +359,7 @@ ensure_gate_tool() {
     fi
     return 0
   fi
-  if install_prebuilt "$tool" "$version" "$url"; then
+  if install_prebuilt "$tool" "$version" "$url" "$pinned"; then
     echo "bin/setup: installed $tool $version into $CARGO_BIN_DIR" >&2
     return 0
   fi
@@ -352,7 +374,8 @@ ensure_gate_tool "cargo-deny" "$deny_version" \
 # Installed into $CARGO_BIN_DIR with the rest: it is the one tool directory this
 # script puts on PATH, and the gate resolves these two by bare name.
 ensure_gate_tool "shellcheck" "$shellcheck_version" \
-  "https://github.com/koalaman/shellcheck/releases/download/v$shellcheck_version/shellcheck-v$shellcheck_version.$shellcheck_asset.tar.xz" || exit 69
+  "https://github.com/koalaman/shellcheck/releases/download/v$shellcheck_version/shellcheck-v$shellcheck_version.$shellcheck_asset.tar.xz" \
+  "$shellcheck_pin" || exit 69
 if ! ensure_gate_tool "ruff" "$ruff_version" \
   "https://github.com/astral-sh/ruff/releases/download/$ruff_version/ruff-$ruff_triple.tar.gz"; then
   echo "bin/setup: ruff is unavailable; install it to use scripts/check --only ruff" >&2

@@ -22,6 +22,7 @@
 | no `curl … \| sh` anywhere | well-documented attack vector |
 | every external tool pinned in `scripts/lib/versions.toml` | reproducibility |
 | `scripts/bootstrap` verifies checksums for all downloads | tampering protection |
+| try the release's checksum sidecar first; only when no sidecar is served, verify against a SHA-256 digest pinned in `scripts/lib/versions.toml` | verification stays mandatory: absent digest (with the pin key named in the diagnostic), missing SHA-256 tool (`sha256sum` or `shasum -a 256`, diagnostic names tool and version), or a mismatch reporting tool, version and URL fails setup |
 | `cargo-deny` runs in `scripts/check` (advisory + licenses + bans + sources) | Rust supply chain |
 | `bun audit` + `pip-audit` for ts/py deps | language ecosystems |
 | dependency PRs gated by nexus-merge security audit | `→ docs/guides/merge-system.md` |
