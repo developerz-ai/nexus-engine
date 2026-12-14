@@ -173,7 +173,11 @@ case "$*" in
     done
     archive="$(find "$(dirname "$out")" -maxdepth 1 -type f -name '*.tar.*' -print -quit)"
     if [ -z "$archive" ]; then exit 1; fi
-    sha256sum "$archive" > "$out"
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum "$archive" > "$out"
+    else
+      shasum -a 256 "$archive" > "$out"
+    fi
     exit 0
     ;;
 esac
@@ -233,9 +237,7 @@ function makeShellcheckArchive(root: string, version: string): string {
 
 /** The sha256 of a file, as lowercase hex. */
 function sha256File(path: string): string {
-  const result = Bun.spawnSync(['sha256sum', path]);
-  if (result.exitCode !== 0) throw new Error(`sha256sum failed: ${result.stderr.toString()}`);
-  return result.stdout.toString().trim().split(/\s+/)[0] ?? '';
+  return new Bun.CryptoHasher('sha256').update(readFileSync(path)).digest('hex');
 }
 
 /** Copy bin/setup plus a rewritten versions.toml into an isolated repo root. */
@@ -419,6 +421,7 @@ function sharedContext(options: FixtureOptions = {}): Sandbox {
       'rm',
       'sed',
       'sha256sum',
+      'shasum',
       'tar',
       'tr',
       'uname',
@@ -644,6 +647,7 @@ describe('bin scripts', () => {
       '.placeholder',
       '.keep',
       '.nvmrc',
+      '.bun-version',
     ];
     try {
       const files = Object.fromEntries(
@@ -930,6 +934,10 @@ describe('bin scripts', () => {
       shellcheckCurl: { digest: 'unused' },
     });
     try {
+      writeStub(
+        join(sandbox.home, '.cargo', 'bin', 'tar'),
+        '#!/bin/sh\nprintf "tar %s\\n" "$*" >> "$STUB_LOG"\nexit 1\n',
+      );
       const archive = makeShellcheckArchive(sandbox.root, '0.10.0');
       sandbox.env.STUB_SHELLCHECK_ARCHIVE = archive;
       stubUname(sandbox, 'linux', 'x86_64');
@@ -943,6 +951,7 @@ describe('bin scripts', () => {
       expect(r.exitCode).toBe(69);
       expect(r.stderr).toContain('checksum mismatch for shellcheck');
       expect(existsSync(installedShellcheck(sandbox))).toBe(false);
+      expect(calls(sandbox).some((call) => call.startsWith('tar '))).toBe(false);
     } finally {
       rmSync(sandbox.root, { recursive: true, force: true });
     }
@@ -976,6 +985,7 @@ describe('bin scripts', () => {
       });
       try {
         setupRepoWithPins(sandbox, `[bash]\nshellcheck = "0.10.0"\n${pinLine}`);
+        stubUname(sandbox, 'linux', 'x86_64');
         const r = await runScript('setup', sandbox);
         expect(r.exitCode).toBe(69);
         expect(r.stderr).toContain('shellcheck pin');
@@ -983,6 +993,30 @@ describe('bin scripts', () => {
         // The pin is resolved before any download: no archive was requested.
         expect(calls(sandbox).some((call) => call.startsWith('curl '))).toBe(false);
         expect(existsSync(installedShellcheck(sandbox))).toBe(false);
+      } finally {
+        rmSync(sandbox.root, { recursive: true, force: true });
+      }
+    });
+  }
+
+  for (const suffix of ['#comment', ' #comment']) {
+    it(`bin/setup accepts inline comments and unrelated table pins (${suffix})`, async () => {
+      const sandbox = sharedContext({
+        omit: ['shellcheck'],
+        noShellcheckPath: true,
+        shellcheckCurl: { digest: 'unused' },
+      });
+      try {
+        const digest = sha256File(sandbox.env.STUB_SHELLCHECK_ARCHIVE ?? '');
+        const key = 'shellcheck_sha256_linux_x86_64';
+        setupRepoWithPins(
+          sandbox,
+          `[bash]\nshellcheck = "0.10.0"\n${key} = "${digest}"${suffix}\n[utility]\n${key} = "other"\n`,
+        );
+        stubUname(sandbox, 'linux', 'x86_64');
+        const r = await runScript('setup', sandbox);
+        expect(r.exitCode).toBe(0);
+        expect(existsSync(installedShellcheck(sandbox))).toBe(true);
       } finally {
         rmSync(sandbox.root, { recursive: true, force: true });
       }
@@ -1022,7 +1056,7 @@ describe('bin scripts', () => {
       const pinKey = 'shellcheck_sha256_linux_x86_64';
       const pinMatch = pins.match(new RegExp(`^${pinKey}\\s*=\\s*"([0-9a-f]{64})"`, 'm'));
       expect(pinMatch).not.toBeNull();
-      setupRepoWithPins(sandbox, `[bash]\nshellcheck = "0.10.0"\n${pinKey} = "${pinMatch![1]}\"\n`);
+      setupRepoWithPins(sandbox, `[bash]\nshellcheck = "0.10.0"\n${pinKey} = "${pinMatch![1]}"\n`);
       const r = await runScript('setup', sandbox);
       expect(r.exitCode).toBe(0);
       expect(r.stderr).toContain('shellcheck already on PATH');

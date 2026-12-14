@@ -253,7 +253,10 @@ read_shellcheck_pin() {
   fi
   # Count every assignment to this key, not just well-formed ones: a second
   # malformed entry is still a duplicate and must not let a valid pin through.
-  assignments="$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "$versions_file" || true)"
+  assignments="$(awk -v key="$key" '
+    /^[[:space:]]*\[/ { in_bash = ($0 ~ /^[[:space:]]*\[bash\][[:space:]]*(#.*)?$/); next }
+    in_bash && $0 ~ "^[[:space:]]*" key "[[:space:]]*=" { print }
+  ' "$versions_file")"
   count=0
   if [ -n "$assignments" ]; then
     count="$(printf '%s\n' "$assignments" | grep -c . || true)"
@@ -262,7 +265,7 @@ read_shellcheck_pin() {
     echo "bin/setup: shellcheck pin $key missing or duplicated ($count assignments); refusing unverified install" >&2
     return 1
   fi
-  if ! printf '%s\n' "$assignments" | grep -Eq "^[[:space:]]*${key}[[:space:]]*=[[:space:]]*\"[0-9a-f]{64}\"([[:space:]]+(#.*)?)?[[:space:]]*$"; then
+  if ! printf '%s\n' "$assignments" | grep -Eq "^[[:space:]]*${key}[[:space:]]*=[[:space:]]*\"[0-9a-f]{64}\"[[:space:]]*(#.*)?$"; then
     echo "bin/setup: shellcheck pin $key malformed; refusing unverified install" >&2
     return 1
   fi
@@ -281,8 +284,7 @@ read_shellcheck_pin() {
 install_prebuilt() {
   local tool="$1" version="$2" url="$3"
   local tmp archive expected actual matches bin sha_url
-  # Resolve the trusted checksum before downloading anything: a bad pin must
-  # stop setup without even fetching the archive.
+  # Resolve the trusted checksum before downloading the ShellCheck archive.
   expected=""
   if [ "$tool" = "shellcheck" ]; then
     expected="$(read_shellcheck_pin)" || return 1
