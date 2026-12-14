@@ -228,6 +228,16 @@ esac
 # no version (the tag does), so the version must not be spliced in — a
 # `ruff-<version>-<triple>.tar.gz` URL is a 404 on every release.
 shellcheck_asset="$gate_os.$gate_cpu"
+# ShellCheck v0.10.0 has no checksum sidecars. Pin the SHA-256 of each
+# supported official archive at https://github.com/koalaman/shellcheck/releases/tag/v0.10.0.
+# Keep the version in the key so new releases cannot inherit these digests.
+shellcheck_sha256=""
+case "$shellcheck_version:$shellcheck_asset" in
+  0.10.0:darwin.aarch64) shellcheck_sha256="bbd2f14826328eee7679da7221f2bc3afb011f6a928b848c80c321f6046ddf81" ;;
+  0.10.0:darwin.x86_64) shellcheck_sha256="ef27684f23279d112d8ad84e0823642e43f838993bbb8c0963db9b58a90464c2" ;;
+  0.10.0:linux.aarch64) shellcheck_sha256="324a7e89de8fa2aed0d0c28f3dab59cf84c6d74264022c00c22af665ed1a09bb" ;;
+  0.10.0:linux.x86_64) shellcheck_sha256="6c881ab0698e4e6ea235245f22832860544f17ba386442fe7e9d629f8cbedf87" ;;
+esac
 if [ "$gate_os" = "darwin" ]; then
   nextest_triple="universal-apple-darwin"
   deny_triple="$gate_cpu-apple-darwin"
@@ -254,8 +264,8 @@ sha256_of() {
 # fails — every step is checked explicitly, because this function runs under a
 # suspended errexit (its caller invokes it in an if condition).
 install_prebuilt() {
-  local tool="$1" version="$2" url="$3"
-  local tmp archive expected actual matches bin sha_url
+  local tool="$1" version="$2" url="$3" expected="${4:-}"
+  local tmp archive actual matches bin sha_url
   tmp="$(mktemp -d)" || return 1
   archive="$tmp/$(basename "$url")"
   echo "bin/setup: downloading $tool $version ($url)" >&2
@@ -263,16 +273,16 @@ install_prebuilt() {
     rm -rf "$tmp"
     return 1
   fi
-  # The release publishes a checksum beside the archive; verification is
-  # mandatory because this archive installs an executable on PATH.
-  # Covers both naming styles in play: `<asset>.sha256` and `<asset>.sha256sum`.
-  expected=""
-  for sha_url in "${url%.tar.*}.sha256" "${url%.tar.*}.sha256sum" "${url}.sha256" "${url}.sha256sum"; do
-    if curl -fsSL --retry 2 --max-time 60 -o "$tmp/expected.sha256" "$sha_url" 2>/dev/null; then
-      expected="$(awk 'NF {print $1; exit}' "$tmp/expected.sha256")"
-      break
-    fi
-  done
+  # Use the pinned digest when supplied. Otherwise look for a release sidecar:
+  # `<asset>.sha256` or `<asset>.sha256sum`, with or without the archive suffix.
+  if [ -z "$expected" ]; then
+    for sha_url in "${url%.tar.*}.sha256" "${url%.tar.*}.sha256sum" "${url}.sha256" "${url}.sha256sum"; do
+      if curl -fsSL --retry 2 --max-time 60 -o "$tmp/expected.sha256" "$sha_url" 2>/dev/null; then
+        expected="$(awk 'NF {print $1; exit}' "$tmp/expected.sha256")"
+        break
+      fi
+    done
+  fi
   if [ -z "$expected" ]; then
     echo "bin/setup: no checksum available for $tool $version; refusing unverified archive" >&2
     rm -rf "$tmp"
@@ -348,7 +358,7 @@ ensure_gate_tool() {
     fi
     return 0
   fi
-  if install_prebuilt "$tool" "$version" "$url"; then
+  if install_prebuilt "$tool" "$version" "$url" "${4:-}"; then
     echo "bin/setup: installed $tool $version into $CARGO_BIN_DIR" >&2
     return 0
   fi
@@ -363,7 +373,8 @@ ensure_gate_tool "cargo-deny" "$deny_version" \
 # Installed into $CARGO_BIN_DIR with the rest: it is the one tool directory this
 # script puts on PATH, and the gate resolves these two by bare name.
 ensure_gate_tool "shellcheck" "$shellcheck_version" \
-  "https://github.com/koalaman/shellcheck/releases/download/v$shellcheck_version/shellcheck-v$shellcheck_version.$shellcheck_asset.tar.xz" || exit 69
+  "https://github.com/koalaman/shellcheck/releases/download/v$shellcheck_version/shellcheck-v$shellcheck_version.$shellcheck_asset.tar.xz" \
+  "$shellcheck_sha256" || exit 69
 if ! ensure_gate_tool "ruff" "$ruff_version" \
   "https://github.com/astral-sh/ruff/releases/download/$ruff_version/ruff-$ruff_triple.tar.gz"; then
   echo "bin/setup: ruff is unavailable; install it to use scripts/check --only ruff" >&2
