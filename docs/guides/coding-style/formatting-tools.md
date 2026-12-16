@@ -14,7 +14,7 @@ Engine and game template share `rust-toolchain.toml`, `.tool-versions`, and the 
 | `rustc` | `1.85.0` | `rust-toolchain.toml` | compiler |
 | `rustfmt` | bundled | `rust-toolchain.toml` | Rust format |
 | `clippy` | bundled | `rust-toolchain.toml` | Rust lint |
-| `cargo-deny` | `0.16.x` | `.tool-versions` | Rust supply-chain |
+| `cargo-deny` | `0.19.x` | `scripts/lib/versions.toml` | Rust supply-chain |
 | `cargo-nextest` | `0.9.x` | `.tool-versions` | Rust test runner |
 | `cargo-llvm-cov` | `0.6.x` | `.tool-versions` | Rust coverage |
 | `naga-cli` | `0.20.x` | `.tool-versions` | WGSL validate |

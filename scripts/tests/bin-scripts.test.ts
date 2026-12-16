@@ -113,7 +113,7 @@ exit 0
 
 const STUB_DENY = `#!/bin/sh
 printf 'cargo-deny %s\\n' "$*" >> "$STUB_LOG"
-printf 'cargo-deny 0.16.2\\n'
+printf 'cargo-deny 0.19.0\\n'
 exit 0
 `;
 

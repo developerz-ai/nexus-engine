@@ -191,7 +191,7 @@ if [ -z "$nextest_version" ]; then
   echo "bin/setup: scripts/lib/versions.toml pins no cargo-nextest; using $nextest_version" >&2
 fi
 if [ -z "$deny_version" ]; then
-  deny_version="0.16.2"
+  deny_version="0.19.0"
   echo "bin/setup: scripts/lib/versions.toml pins no cargo-deny; using $deny_version" >&2
 fi
 if [ -z "$shellcheck_version" ]; then

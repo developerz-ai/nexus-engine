@@ -8,7 +8,7 @@ schema_version = "1"
 [rust]
 rustup        = "1.27.1"
 cargo-nextest = "0.9.85"
-cargo-deny    = "0.16.2"
+cargo-deny    = "0.19.0"
 cargo-audit   = "0.21.0"
 sccache       = "0.8.2"
 
@@ -35,6 +35,13 @@ shellcheck_sha256_linux_x86_64 = "6c881ab0698e4e6ea235245f22832860544f17ba386442
 shellcheck_sha256_linux_aarch64 = "324a7e89de8fa2aed0d0c28f3dab59cf84c6d74264022c00c22af665ed1a09bb"
 shellcheck_sha256_darwin_x86_64 = "ef27684f23279d112d8ad84e0823642e43f838993bbb8c0963db9b58a90464c2"
 shellcheck_sha256_darwin_aarch64 = "bbd2f14826328eee7679da7221f2bc3afb011f6a928b848c80c321f6046ddf81"
+
+# cargo-deny 0.19.0 release assets — verified SHA256 digests per platform.
+# cargo-deny publishes checksum sidecars; these are the documented pins.
+cargo_deny_sha256_linux_x86_64 = "0e8c2aa59128612c90d9e09c02204e912f29a5b8d9a64671b94608cbe09e064f"
+cargo_deny_sha256_linux_aarch64 = "2b3567a60b7491c159d1cef8b7d8479d1ad2a31e29ef49462634ad4552fcc77d"
+cargo_deny_sha256_darwin_x86_64 = "c42163655413f7e872638cd8c4345a327b512ef0ab99109e9cced691b95af5fb"
+cargo_deny_sha256_darwin_aarch64 = "a22f2023c06f3eefd099a5d42dd828fd4fa74d1e1c167bd1dbc3cf59ad62ded0"
 
 [graphics]
 naga-cli = "22.1.0"
