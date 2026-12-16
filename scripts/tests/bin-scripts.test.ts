@@ -36,6 +36,7 @@ const SHELLCHECK_PINS = {
   darwin_aarch64: /^\s*shellcheck_sha256_darwin_aarch64\s*=\s*"([^"]+)"/m.exec(VERSIONS)?.[1] ?? '',
 } as const;
 const SHELLCHECK_PIN = SHELLCHECK_PINS.linux_x86_64;
+const DENY_PIN = /^\s*cargo_deny_sha256_linux_x86_64\s*=\s*"([^"]+)"/m.exec(VERSIONS)?.[1] ?? '';
 
 // The success fixture stubs sha256sum to echo the pin. Without these guards a
 // missing or malformed pin would make that fixture pass vacuously.
@@ -113,7 +114,7 @@ exit 0
 
 const STUB_DENY = `#!/bin/sh
 printf 'cargo-deny %s\\n' "$*" >> "$STUB_LOG"
-printf 'cargo-deny 0.16.2\\n'
+printf 'cargo-deny 0.19.0\\n'
 exit 0
 `;
 
@@ -223,6 +224,7 @@ case "$name" in
 esac
 case "$name" in
   *-x86_64-unknown-linux-gnu) name="cargo-nextest" ;;
+  cargo-deny-*) name="cargo-deny" ;;
   *shellcheck*) name="shellcheck" ;;
   *) name="\${name%%-*}" ;;
 esac
@@ -774,6 +776,39 @@ describe('bin scripts', () => {
       rmSync(sandbox.root, { recursive: true, force: true });
     }
   });
+
+  it('bin/setup provisions cargo-deny without a checksum sidecar using its pinned digest', async () => {
+    const sandbox = sharedContext({ omit: ['cargo-deny'], okCurl: true, fakeHash: true });
+    sandbox.env.PATH = isolatedPath(sandbox);
+    sandbox.env.STUB_FAKE_DIGEST = DENY_PIN;
+    try {
+      const r = await runScript('setup', sandbox);
+      expect(r.exitCode).toBe(0);
+      expect(existsSync(join(sandbox.home, '.cargo/bin/cargo-deny'))).toBe(true);
+    } finally {
+      rmSync(sandbox.root, { recursive: true, force: true });
+    }
+  });
+
+  for (const [label, versions, digest] of [
+    ['missing pin', VERSIONS.replace(/^cargo_deny_sha256_linux_x86_64\s*=.*$/m, ''), DENY_PIN],
+    ['wrong release', VERSIONS.replace(/^(cargo-deny\s*=\s*)"0\.19\.0"/m, '$1"0.19.1"'), DENY_PIN],
+    ['digest mismatch', VERSIONS, 'a'.repeat(64)],
+  ]) {
+    it(`bin/setup refuses cargo-deny with ${label} without a sidecar`, async () => {
+      const sandbox = sharedContext({ omit: ['cargo-deny'], okCurl: true, fakeHash: true });
+      sandbox.env.PATH = isolatedPath(sandbox);
+      sandbox.env.STUB_VERSIONS = versions;
+      sandbox.env.STUB_FAKE_DIGEST = digest;
+      try {
+        const r = await runScript('setup', sandbox);
+        expect(r.exitCode).toBe(69);
+        expect(existsSync(join(sandbox.home, '.cargo/bin/cargo-deny'))).toBe(false);
+      } finally {
+        rmSync(sandbox.root, { recursive: true, force: true });
+      }
+    });
+  }
 
   it('bin/setup provisions shellcheck without an upstream checksum sidecar using the pinned digest', async () => {
     // A real shellcheck on the host PATH would mask the provisioning path;
