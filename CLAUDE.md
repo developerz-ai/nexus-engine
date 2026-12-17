@@ -23,7 +23,7 @@ Open source, AI-first, cross-platform game engine. Built BY AI, maintained BY AI
 | 10 | Structured errors only | no string-only errors in shipped code |
 | 11 | Telemetry by default | every system emits per-frame structured trace |
 | 12 | Tests ship with code | PR adds impl → PR adds unit + integration + scenario |
-| 13 | Agent–Editor RPC parity | every editor button = one agent RPC; auditor blocks orphans |
+| 13 | Agent–Editor RPC parity | every editor button = one agent RPC; CI auditor is planned, not installed |
 | 14 | Opt-in modularity | no game compiles code it does not declare in `Nexus.toml` |
 | 15 | Extend, don't fork | engine-core src untouched without an ADR; use a crate / plugin / mod / script / RPC / editor override |
 
@@ -67,7 +67,7 @@ Rust 1.95 · edition 2021 · MSRV 1.95 — key deps pinned to minor: wgpu 29 · 
 | `bun run scripts/check` | TS gate set (`scripts/bin/check.ts:40`) |
 | `bun test` | script tests (`package.json:8`) |
 
-`./bin/check` hard gates: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check --workspace --all-targets`, `cargo nextest run --workspace --profile ci`, `cargo deny check`, `(cd scripts; bun test; bun x biome check .)`. Blocking SPDX sweep matches CI: `crates/`, `packages/`, `scripts/`, `docs/`, `.github/`; `SPDX-License-Identifier:` in first 15 lines of each tracked file. Missing headers and file-enumeration failures fail the gate; filenames NUL-delimited. `cargo audit` is advisory only.
+`./bin/check` hard gates: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check --workspace --all-targets`, `cargo nextest run --workspace --profile ci`, `cargo deny check`, `(cd scripts; bun test; bun x biome check .)`. Blocking SPDX sweep matches CI: `crates/`, `packages/`, `scripts/`, `docs/`, `.github/`; `SPDX-License-Identifier:` in first 15 lines of each non-exempt tracked file. Generated, binary, lock and pin files are exempt; exact patterns are in `docs/specs/scripts/overview.md` under SPDX acceptance policy. Missing headers and file-enumeration failures fail the gate; filenames NUL-delimited. `cargo audit` is advisory only.
 
 ## Response Rules (condensed)
 
@@ -98,7 +98,7 @@ Cargo workspace = `crates/` + `packages/` + `games/` + `tools/` (`Cargo.toml:10-
 | Aspect | Status |
 |---|---|
 | Editor scope | narrow on purpose — quick-load + place + inspect + scrub + telemetry; NOT a code editor; NOT a long-form authoring suite |
-| Editor ↔ Agent parity | **PLANNED, not installed** — every editor operation = one agent JSON-RPC method; CI auditor that blocks orphan buttons and orphan editor-surface RPCs (Law 13) is described in `docs/specs/editor/rpc-parity.md:98` but `scripts/check-rpc-parity` is absent and `scripts/check` gate set has no parity gate |
+| Editor ↔ Agent parity | Law 13 applies now: every editor operation requires an agent JSON-RPC method. Only the CI auditor is **planned, not installed**; `docs/specs/editor/rpc-parity.md:98` describes it, but `scripts/check-rpc-parity` is absent and `scripts/check` has no parity gate |
 | MCP server | public interop layer — one server, every MCP host; spec at `docs/specs/agent/mcp-server.md` |
 | Code editing | VS Code / Cursor / Zed via post-v1.0 extensions (`docs/specs/editor/vscode-extension.md`, `docs/specs/editor/zed-extension.md`) |
 
@@ -108,7 +108,7 @@ Cargo workspace = `crates/` + `packages/` + `games/` + `tools/` (`Cargo.toml:10-
 |---|---|---|---|
 | Spec | New behavior | `docs/specs/<system>/...` (use `docs/guides/spec-format.md`) | spec-author |
 | Contract | Crosses system boundary | `docs/contracts/<a>-<b>.md` | contract-author |
-| Impl | Spec + contract exist | code in the crate the spec names | domain-engineer |
+| Impl | Spec exists; contract exists if the change crosses a system boundary | code in the crate the spec names | domain-engineer |
 | Test | Impl done | unit + integration + scenario + property + visual (where applicable); coverage floor per `docs/guides/testing/coverage.md` | test-author |
 
 ## Subagent Fleet (key)
@@ -122,7 +122,7 @@ Cargo workspace = `crates/` + `packages/` + `games/` + `tools/` (`Cargo.toml:10-
 | Rule | |
 |---|---|
 | Routing | Every task routes to a subagent; full roster at `docs/guides/subagent-fleet.md` |
-| Parallelism | Independent tasks → dispatch N subagents in **one message**; never serialize unless a downstream task literally needs an upstream artifact (impl needs the contract file written first) |
+| Parallelism | Independent tasks → dispatch N subagents in **one message**; never serialize unless a downstream task literally needs an upstream artifact (cross-boundary impl needs the contract file written first) |
 | Isolation | **Never `isolation: worktree`** — parallel subagents share this one checkout; give each a disjoint file set — crate boundaries are the natural lock — and keep shared roots (workspace `Cargo.toml`, `Nexus.toml`, docs indexes) with the coordinator |
 | Reconciliation | After every parallel batch → `integration-resolver` |
 
@@ -151,16 +151,17 @@ Cargo workspace = `crates/` + `packages/` + `games/` + `tools/` (`Cargo.toml:10-
 |---|---|---|
 | 1 | `open-pr` | open PR from current branch with conventional-commits title, spec body, scenario list, bench deltas |
 | 2 | `wait-for-ci` | block until checks finish; emit JSON verdict; handle reruns + timeout |
-| 3 | `wait-for-coderabbit` | block until `coderabbitai[bot]` posts review; re-trigger via `@coderabbitai review` if missing |
-| 4 | `coderabbit-triage` | fetch all CR threads via GraphQL; classify each (bug/nit/suggestion/opinion/wrong); emit accept/reject/discuss plan |
-| 5 | `coderabbit-reply` | post threaded replies via GraphQL `addPullRequestReviewThreadReply`; rejection template cites principle anchor |
-| 6 | `coderabbit-resolve` | mark threads resolved via GraphQL `resolveReviewThread` (REST cannot) |
-| 7 | `fix-from-coderabbit` | apply accepted fixes via domain subagent; build; run scoped tests; commit; push; resolve threads |
-| 8 | `wait-for-ci` | re-run CI after fixes |
-| 9 | `pr-merge` | squash-merge with conventional commit message; delete branch; post release-note line; refuses if any CR thread unresolved or any law violation |
-| 10 | `pr-changelog` | Keep-a-Changelog entry from Conventional Commits title + spec ref |
+| 3 | `pr-rebase-and-recover` | recover from stale base or failed CI when needed |
+| 4 | `wait-for-coderabbit` | block until `coderabbitai[bot]` posts review; re-trigger via `@coderabbitai review` if missing |
+| 5 | `coderabbit-triage` | fetch all CR threads via GraphQL; classify each (bug/nit/suggestion/opinion/wrong); emit accept/reject/discuss plan |
+| 6 | `fix-from-coderabbit` | apply accepted fixes via domain subagent; build; run scoped tests; commit; push |
+| 7 | `coderabbit-reply` | post threaded replies via GraphQL `addPullRequestReviewThreadReply`; rejection template cites principle anchor |
+| 8 | `coderabbit-resolve` | mark threads resolved via GraphQL `resolveReviewThread` (REST cannot) |
+| 9 | `wait-for-ci` | re-run CI after fixes |
+| 10 | `pr-merge` | squash-merge with conventional commit message; delete branch; post release-note line; refuses if any CR thread unresolved or any law violation |
+| 11 | `pr-changelog` | Keep-a-Changelog entry from Conventional Commits title + spec ref |
 
-**Canonical order:** `/babysit-pr [PR#]` → `/open-pr` → `/wait-for-ci` → `/pr-rebase-and-recover` → `/wait-for-coderabbit` → `/coderabbit-triage` → `/fix-from-coderabbit` → `/coderabbit-reply` → `/coderabbit-resolve` → `/wait-for-ci` → `/pr-merge` → `/pr-changelog`.
+`/babysit-pr [PR#]` drives the numbered sequence above.
 
 CodeRabbit posts as `coderabbitai[bot]` (or `coderabbitai`). **REST cannot resolve review threads** — use GraphQL `resolveReviewThread`. `nexus-merge` bot may approve in lieu of human review.
 
@@ -213,7 +214,8 @@ Rust-native, compile-time extension lane (Law 14).
 | Skipping the contract step when the change crosses a system boundary | Write the contract first |
 | Writing impl before the spec exists | Write the spec first |
 | Generic errors (`anyhow::anyhow!`) in shipped code, or string-only error returns | Use `thiserror` with structured errors |
-| Unstructured logs (`println!`, `eprintln!`) outside `examples/` and `tests/` | Structured JSON to stderr via `lib/log.ts` |
+| Unstructured logs (`println!`, `eprintln!`) outside `examples/` and `tests/` | Rust: structured JSON to stderr using `tracing` (Law 11); scripts: `scripts/lib/log.ts` |
+| Mod specs relaxing the capability sandbox | Extend, never relax, `docs/specs/scripting/sandbox.md` |
 | `unsafe` without a `// SAFETY:` paragraph that proves the invariants | Add the SAFETY paragraph |
 | Editing `docs/architecture/00-vision.md` or `docs/architecture/01-principles.md` without an ADR | Open an ADR first |
 | Single-threaded execution when work is parallelizable | Default is N subagents in flight |
