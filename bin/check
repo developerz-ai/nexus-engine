@@ -35,10 +35,9 @@ cargo deny check
 (
   cd scripts
   # Local runs must not require the CI-only secret. CI explicitly sets
-  # PUBLIC_TREE_PRIVATE_WORDS_REQUIRED=1 in its workflow; unset it here so
-  # contributors can run the full gate without the secret.
-  unset PUBLIC_TREE_PRIVATE_WORDS_REQUIRED
-  bun test
+  # PUBLIC_TREE_PRIVATE_WORDS_REQUIRED=1 in its workflow. Override it for Bun
+  # so a local dotenv file cannot make the secret mandatory.
+  PUBLIC_TREE_PRIVATE_WORDS_REQUIRED=0 bun test
   bun x biome check .
 )
 
