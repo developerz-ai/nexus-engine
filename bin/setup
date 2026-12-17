@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # one-command setup — owned by this repository's maintainers. One command; adjust as the repo grows.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -279,12 +280,13 @@ install_prebuilt() {
   archive="$tmp/$(basename "$url")"
   echo "bin/setup: downloading $tool $version ($url)" >&2
   if ! curl -fsSL --retry 3 --retry-delay 2 --max-time 600 -o "$archive" "$url"; then
+    echo "bin/setup: could not download $tool $version from $url; check the network or install it manually and re-run ./bin/setup" >&2
     rm -rf "$tmp"
     return 1
   fi
-  # The release publishes a checksum beside the archive; verification is
-  # mandatory because this archive installs an executable on PATH.
-  # Covers both naming styles in play: `<asset>.sha256` and `<asset>.sha256sum`.
+  # Verification is mandatory because this archive installs an executable on
+  # PATH. Prefer a published checksum sidecar in either naming style; a
+  # platform pin (shellcheck v0.10.0 publishes no sidecar) is the fallback.
   expected=""
   for sha_url in "${url%.tar.*}.sha256" "${url%.tar.*}.sha256sum" "${url}.sha256" "${url}.sha256sum"; do
     if curl -fsSL --retry 2 --max-time 60 -o "$tmp/expected.sha256" "$sha_url" 2>/dev/null; then
@@ -307,12 +309,12 @@ install_prebuilt() {
   fi
   actual="$(sha256_of "$archive")"
   if [ -z "$actual" ]; then
-    echo "bin/setup: no sha256 tool here; refusing to install $tool $version" >&2
+    echo "bin/setup: no sha256 tool here; refusing to install $tool $version ($url); install sha256sum or shasum and re-run ./bin/setup" >&2
     rm -rf "$tmp"
     return 1
   fi
   if [ "$expected" != "$actual" ]; then
-    echo "bin/setup: checksum mismatch for $tool $version ($url)" >&2
+    echo "bin/setup: checksum mismatch for $tool $version (expected $expected, got $actual; $url)" >&2
     rm -rf "$tmp"
     return 1
   fi

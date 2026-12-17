@@ -15,6 +15,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -37,6 +38,7 @@ const SHELLCHECK_PINS = {
 } as const;
 const SHELLCHECK_PIN = SHELLCHECK_PINS.linux_x86_64;
 const DENY_PIN = /^\s*cargo_deny_sha256_linux_x86_64\s*=\s*"([^"]+)"/m.exec(VERSIONS)?.[1] ?? '';
+const SHELLCHECK_SHA = SHELLCHECK_PIN;
 
 // The success fixture stubs sha256sum to echo the pin. Without these guards a
 // missing or malformed pin would make that fixture pass vacuously.
@@ -185,7 +187,8 @@ exit 1
 
 // stub curl — serves a real tar.gz holding an executable named after the gate
 // tool in the requested URL, so the prebuilt path runs end to end offline.
-// Its checksum sidecar is available only when the fixture requests one.
+// Its checksum sidecar is available only when the fixture requests one;
+// shellcheck has no sidecar, so its pin is the only digest.
 const OK_CURL = `#!/bin/sh
 printf 'curl %s\\n' "$*" >> "$STUB_LOG"
 case "$*" in
@@ -233,8 +236,8 @@ mkdir -p "$dir/pkg"
 printf '#!/bin/sh\\nexit 0\\n' > "$dir/pkg/$name"
 chmod 755 "$dir/pkg/$name"
 if [ "\${out##*.}" = xz ]; then
-  # No sidecar is served, so setup compares the archive with the pin in
-  # scripts/lib/versions.toml. The fixture bytes are supplied by the test.
+  # The fixture bytes are supplied by the test; the digest comparison is
+  # stubbed because a stand-in archive cannot match the release pin.
   printf '%s\n' "$STUB_SHELLCHECK_ARCHIVE" > "$dir/pkg/$name"
   chmod 755 "$dir/pkg/$name"
   tar cJf "$out" -C "$dir" "pkg/$name"
@@ -284,6 +287,10 @@ interface FixtureOptions {
   shellcheckArchive?: string;
   /** replace sha256sum with a stub that reports the fixture's pinned digest */
   fakeHash?: boolean;
+  /** make the isolated sha256sum stub report a wrong digest for shellcheck */
+  mismatchDigest?: boolean;
+  /** isolate PATH so the host shellcheck cannot satisfy the gate tool check */
+  isolatePath?: boolean;
   /** install an `install` stub that always fails — a full disk */
   failInstall?: boolean;
 }
@@ -310,6 +317,48 @@ function sharedContext(options: FixtureOptions = {}): Sandbox {
   const log = join(root, 'stub.log');
   writeFileSync(log, '');
   writeFileSync(join(root, 'tracked'), '');
+  if (options.isolatePath) {
+    // The host has a real shellcheck on /usr/bin; keep only the commands the
+    // setup script needs in a private PATH so the gate tool is genuinely absent.
+    const commands = [
+      'bash',
+      'uname',
+      'basename',
+      'xz',
+      'tar',
+      'sha256sum',
+      'mktemp',
+      'mkdir',
+      'rm',
+      'install',
+      'chmod',
+      'find',
+      'dirname',
+      'head',
+      'tr',
+      'sed',
+      'grep',
+      'awk',
+      'cat',
+      'ln',
+    ];
+    const binDir = join(root, 'bin');
+    mkdirSync(binDir, { recursive: true });
+    for (const command of commands) {
+      const real = realpathSync(`/usr/bin/${command}`);
+      const target = join(binDir, command);
+      if (command === 'sha256sum' && options.shellcheckArchive) {
+        // A fixture archive built on the fly cannot have the release digest;
+        // only the comparison is stubbed, extraction and install are real.
+        // The expected value comes from the pin, not a copied literal.
+        const digest = options.mismatchDigest ? '0'.repeat(64) : SHELLCHECK_SHA;
+        writeFileSync(target, `#!/bin/sh\necho ${digest}  -\n`);
+      } else {
+        writeFileSync(target, `#!/bin/sh\nexec ${real} "$@"\n`);
+      }
+      chmodSync(target, 0o755);
+    }
+  }
 
   const omit = options.omit ?? [];
   if (!omit.includes('cargo')) writeStub(join(cargoBin, 'cargo'), STUB_CARGO);
@@ -344,7 +393,7 @@ function sharedContext(options: FixtureOptions = {}): Sandbox {
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
     HOME: home,
-    PATH: BARE_PATH,
+    PATH: options.isolatePath ? join(root, 'bin') : BARE_PATH,
     STUB_LOG: log,
     STUB_CARGO_FAIL: options.cargoFail ?? '',
     STUB_BUN_FAIL: options.bunFail ?? '',
@@ -757,6 +806,80 @@ describe('bin scripts', () => {
       expect(r.stderr).toContain('could not install cargo-nextest');
       expect(r.stderr).not.toContain('installed cargo-nextest');
       expect(calls(sandbox).some((call) => call.startsWith('install '))).toBe(true);
+    } finally {
+      rmSync(sandbox.root, { recursive: true, force: true });
+    }
+  });
+
+  it('bin/setup provisions shellcheck from a release with no checksum sidecar', async () => {
+    const sandbox = sharedContext({
+      omit: ['shellcheck'],
+      okCurl: true,
+      shellcheckArchive: SHELLCHECK_TAR_PAYLOAD,
+      isolatePath: true,
+    });
+    try {
+      const r = await runScript('setup', sandbox);
+      expect(r.exitCode).toBe(0);
+      expect(SHELLCHECK_VERSION).toBe('0.10.0');
+      expect(SHELLCHECK_SHA).toMatch(/^[0-9a-f]{64}$/);
+      expect(r.stderr).toContain(
+        `installed shellcheck ${SHELLCHECK_VERSION} into ${join(sandbox.home, '.cargo', 'bin')}`,
+      );
+      const archiveCalls = calls(sandbox).filter(
+        (call) => call.includes('.tar.xz') && !call.includes('sha256'),
+      );
+      expect(archiveCalls).toHaveLength(1);
+      expect(archiveCalls[0]).toContain(`shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz`);
+      expect(r.stderr).not.toContain('no checksum available for shellcheck');
+      expect(await Bun.file(join(sandbox.home, '.cargo', 'bin', 'shellcheck')).exists()).toBe(true);
+    } finally {
+      rmSync(sandbox.root, { recursive: true, force: true });
+    }
+  });
+
+  it('bin/setup refuses a shellcheck checksum mismatch with an actionable exit 69', async () => {
+    const sandbox = sharedContext({
+      omit: ['shellcheck'],
+      okCurl: true,
+      shellcheckArchive: true,
+      mismatchDigest: true,
+      isolatePath: true,
+    });
+    try {
+      const r = await runScript('setup', sandbox);
+      expect(r.exitCode).toBe(69);
+      expect(r.stderr).toContain(
+        `checksum mismatch for shellcheck ${SHELLCHECK_VERSION} (expected ${SHELLCHECK_SHA}, got ${'0'.repeat(64)}; https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz)`,
+      );
+      expect(r.stderr).toContain(
+        `could not install shellcheck ${SHELLCHECK_VERSION} from the prebuilt release`,
+      );
+      expect(r.stderr).toContain('install it manually and re-run');
+      expect(r.stderr).not.toContain('installed shellcheck');
+      expect(await Bun.file(join(sandbox.home, '.cargo', 'bin', 'shellcheck')).exists()).toBe(
+        false,
+      );
+    } finally {
+      rmSync(sandbox.root, { recursive: true, force: true });
+    }
+  });
+
+  it('bin/setup exits 69 with a setup hint when the shellcheck download fails', async () => {
+    const sandbox = sharedContext({ omit: ['shellcheck'], failCurl: true, isolatePath: true });
+    try {
+      const r = await runScript('setup', sandbox);
+      expect(r.exitCode).toBe(69);
+      expect(r.stderr).toContain(
+        `could not download shellcheck ${SHELLCHECK_VERSION} from https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz; check the network or install it manually and re-run ./bin/setup`,
+      );
+      expect(r.stderr).toContain(
+        `could not install shellcheck ${SHELLCHECK_VERSION} from the prebuilt release (https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz); install it manually and re-run`,
+      );
+      expect(r.stderr).not.toContain('installed shellcheck');
+      expect(await Bun.file(join(sandbox.home, '.cargo', 'bin', 'shellcheck')).exists()).toBe(
+        false,
+      );
     } finally {
       rmSync(sandbox.root, { recursive: true, force: true });
     }
