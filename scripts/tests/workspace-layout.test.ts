@@ -937,6 +937,10 @@ describe('SDK workspace relocation', () => {
 });
 
 describe('workspace layout', () => {
+  it('overrides dotenv when the local gate runs script tests', () => {
+    expect(readText('bin/check')).toMatch(/^\s*PUBLIC_TREE_PRIVATE_WORDS_REQUIRED=0 bun test\s*$/m);
+  });
+
   it.each([
     [
       'later sibling flag',
