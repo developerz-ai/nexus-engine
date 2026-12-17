@@ -376,15 +376,18 @@ ensure_gate_tool() {
     # Keep the gate's tool location stable: a plain file can be copied next to
     # the cargo shims; a shim (symlink) is left where it is.
     if [ -f "$found" ] && [ ! -L "$found" ]; then
-      # Same suspended-errexit rule as install_prebuilt: a failed write here
-      # must reach the caller's `|| exit 69`, not vanish.
+      # Copying to $CARGO_BIN_DIR is a preference for stable location;
+      # bin/check searches all of PATH, so the tool is usable from its
+      # current location. If the copy fails (disk full, permissions), warn
+      # and continue rather than failing setup.
       if ! mkdir -p "$CARGO_BIN_DIR"; then
-        echo "bin/setup: cannot create $CARGO_BIN_DIR to install $tool" >&2
-        return 1
-      fi
-      if ! install -m 755 "$found" "$dest"; then
-        echo "bin/setup: could not write $dest" >&2
-        return 1
+        echo "bin/setup: could not create $CARGO_BIN_DIR to copy $tool; using PATH version" >&2
+      elif ! install -m 755 "$found" "$dest"; then
+        if ! rm -f "$dest"; then
+          echo "bin/setup: could not remove incomplete $dest; remove it and re-run setup" >&2
+          return 1
+        fi
+        echo "bin/setup: could not copy $tool to $CARGO_BIN_DIR; using PATH version" >&2
       fi
     fi
     return 0
