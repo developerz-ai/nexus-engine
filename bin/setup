@@ -175,7 +175,7 @@ fi
 # publish prebuilt release archives; building them from source is a ~10 minute
 # detour, so the archive is the only path — a failed download is a setup
 # failure, never a slower fallback.
-# ShellCheck backs the default shellcheck gate over the `scripts/*` shebang
+# ShellCheck backs the default ShellCheck gate over the `scripts/*` shebang
 # shims — without it `scripts/check` exits 5 on a clean checkout, so it is
 # provisioned here like the cargo subcommands are. ruff is not in the default
 # gate set (the checkout has no Python sources, so a default ruff gate could
@@ -218,7 +218,7 @@ esac
 # no version (the tag does), so the version must not be spliced in — a
 # `ruff-<version>-<triple>.tar.gz` URL is a 404 on every release.
 shellcheck_asset="$gate_os.$gate_cpu"
-# Unlike the other gate tools, shellcheck publishes no checksum sidecar on its
+# Unlike the other gate tools, ShellCheck publishes no checksum sidecar on its
 # v0.10.0 release. The verified digest for this os/cpu is pinned in
 # scripts/lib/versions.toml and used only when no sidecar is served. The pin
 # must be a quoted 64-character lowercase hex digest. The awk guard uses
@@ -330,7 +330,7 @@ install_prebuilt() {
     rm -rf "$tmp"
     return 1
   fi
-  # `xf`, not `xzf`: shellcheck publishes .tar.xz, and tar detects the
+  # `xf`, not `xzf`: ShellCheck publishes .tar.xz, and tar detects the
   # compression from the archive itself for gz, xz and bz2 alike.
   if ! tar xf "$archive" -C "$tmp"; then
     rm -rf "$tmp"
