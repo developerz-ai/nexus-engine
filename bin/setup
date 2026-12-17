@@ -275,7 +275,7 @@ sha256_of() {
 # suspended errexit (its caller invokes it in an if condition).
 install_prebuilt() {
   local tool="$1" version="$2" url="$3" pinned="${4:-}"
-  local tmp archive expected actual matches bin sha_url
+  local tmp archive expected actual matches bin sha_url status curl_status
   tmp="$(mktemp -d)" || return 1
   archive="$tmp/$(basename "$url")"
   echo "bin/setup: downloading $tool $version ($url)" >&2
@@ -289,9 +289,21 @@ install_prebuilt() {
   # platform pin (shellcheck v0.10.0 publishes no sidecar) is the fallback.
   expected=""
   for sha_url in "${url%.tar.*}.sha256" "${url%.tar.*}.sha256sum" "${url}.sha256" "${url}.sha256sum"; do
-    if curl -fsSL --retry 2 --max-time 60 -o "$tmp/expected.sha256" "$sha_url" 2>/dev/null; then
+    if status="$(curl -fsSL --retry 2 --max-time 60 -w '%{http_code}' -o "$tmp/expected.sha256" "$sha_url" 2>/dev/null)"; then
       expected="$(awk 'NF {print $1; exit}' "$tmp/expected.sha256")"
+      if [ -z "$expected" ]; then
+        echo "bin/setup: empty checksum sidecar for $tool $version ($sha_url); refusing unverified archive" >&2
+        rm -rf "$tmp"
+        return 1
+      fi
       break
+    else
+      curl_status=$?
+      if [ "$curl_status" -ne 22 ] || { [ "$status" != "404" ] && [ "$status" != "410" ]; }; then
+        echo "bin/setup: could not fetch checksum sidecar for $tool $version ($sha_url; HTTP ${status:-unknown}, curl exit $curl_status); refusing unverified archive" >&2
+        rm -rf "$tmp"
+        return 1
+      fi
     fi
   done
   if [ -z "$expected" ] && [ -n "$pinned" ]; then

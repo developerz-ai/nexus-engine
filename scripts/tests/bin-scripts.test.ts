@@ -15,7 +15,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -188,29 +187,34 @@ exit 1
 // stub curl — serves a real tar.gz holding an executable named after the gate
 // tool in the requested URL, so the prebuilt path runs end to end offline.
 // Its checksum sidecar is available only when the fixture requests one;
-// shellcheck has no sidecar, so its pin is the only digest.
+// By default no sidecar is served, so setup uses the pin when available.
 const OK_CURL = `#!/bin/sh
 printf 'curl %s\\n' "$*" >> "$STUB_LOG"
 case "$*" in
   *sha256*)
-    if [ "$STUB_CHECKSUM" != 1 ]; then exit 1; fi
+    if [ "$STUB_SIDECAR_ERROR" = 1 ]; then printf '503'; exit 22; fi
+    if [ "$STUB_SIDECAR_ERROR" = 2 ]; then printf '000'; exit 7; fi
+    if [ "$STUB_SIDECAR_ERROR" = 3 ]; then printf '404'; exit 18; fi
+    if [ "$STUB_CHECKSUM" != 1 ]; then printf '404'; exit 22; fi
     out=""
     prev=""
     for a in "$@"; do
       if [ "$prev" = "-o" ]; then out="$a"; fi
       prev="$a"
     done
-    if [ "$STUB_BAD_SIDECAR" = 1 ]; then
+    if [ "$STUB_EMPTY_SIDECAR" = 1 ]; then
+      : > "$out"
+    elif [ "$STUB_BAD_SIDECAR" = 1 ]; then
       printf '%064d  archive\n' 0 > "$out"
     else
       for archive in "$(dirname "$out")"/*.tar.*; do
         [ -f "$archive" ] || continue
         if command -v sha256sum >/dev/null 2>&1; then sha256sum "$archive" > "$out"; else shasum -a 256 "$archive" > "$out"; fi
-        exit 0
+        printf '200'; exit 0
       done
       exit 1
     fi
-    exit 0
+    printf '200'; exit 0
     ;;
 esac
 out=""
@@ -281,6 +285,7 @@ interface FixtureOptions {
   /** make the archive-serving curl stub publish a matching checksum sidecar */
   checksum?: boolean;
   badSidecar?: boolean;
+  emptySidecar?: boolean;
   /** serve a shellcheck archive whose digest does not match its pinned digest */
   badShellcheckDigest?: boolean;
   /** payload for the served .tar.xz fixture */
@@ -317,48 +322,6 @@ function sharedContext(options: FixtureOptions = {}): Sandbox {
   const log = join(root, 'stub.log');
   writeFileSync(log, '');
   writeFileSync(join(root, 'tracked'), '');
-  if (options.isolatePath) {
-    // The host has a real shellcheck on /usr/bin; keep only the commands the
-    // setup script needs in a private PATH so the gate tool is genuinely absent.
-    const commands = [
-      'bash',
-      'uname',
-      'basename',
-      'xz',
-      'tar',
-      'sha256sum',
-      'mktemp',
-      'mkdir',
-      'rm',
-      'install',
-      'chmod',
-      'find',
-      'dirname',
-      'head',
-      'tr',
-      'sed',
-      'grep',
-      'awk',
-      'cat',
-      'ln',
-    ];
-    const binDir = join(root, 'bin');
-    mkdirSync(binDir, { recursive: true });
-    for (const command of commands) {
-      const real = realpathSync(`/usr/bin/${command}`);
-      const target = join(binDir, command);
-      if (command === 'sha256sum' && options.shellcheckArchive) {
-        // A fixture archive built on the fly cannot have the release digest;
-        // only the comparison is stubbed, extraction and install are real.
-        // The expected value comes from the pin, not a copied literal.
-        const digest = options.mismatchDigest ? '0'.repeat(64) : SHELLCHECK_SHA;
-        writeFileSync(target, `#!/bin/sh\necho ${digest}  -\n`);
-      } else {
-        writeFileSync(target, `#!/bin/sh\nexec ${real} "$@"\n`);
-      }
-      chmodSync(target, 0o755);
-    }
-  }
 
   const omit = options.omit ?? [];
   if (!omit.includes('cargo')) writeStub(join(cargoBin, 'cargo'), STUB_CARGO);
@@ -393,7 +356,7 @@ function sharedContext(options: FixtureOptions = {}): Sandbox {
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
     HOME: home,
-    PATH: options.isolatePath ? join(root, 'bin') : BARE_PATH,
+    PATH: BARE_PATH,
     STUB_LOG: log,
     STUB_CARGO_FAIL: options.cargoFail ?? '',
     STUB_BUN_FAIL: options.bunFail ?? '',
@@ -401,17 +364,21 @@ function sharedContext(options: FixtureOptions = {}): Sandbox {
     STUB_GIT_STATUS: String(options.gitStatus ?? 0),
     STUB_CHECKSUM: options.checksum ? '1' : '0',
     STUB_BAD_SIDECAR: options.badSidecar ? '1' : '0',
+    STUB_EMPTY_SIDECAR: options.emptySidecar ? '1' : '0',
     STUB_BAD_SHELLCHECK: options.badShellcheckDigest ? '1' : '0',
     STUB_SHELLCHECK_ARCHIVE: options.shellcheckArchive ?? SHELLCHECK_TAR_PAYLOAD,
     STUB_FAKE_DIGEST: options.fakeHash ? SHELLCHECK_PIN : '',
     STUB_REPO: '',
     STUB_TRACKED: join(root, 'tracked'),
   };
-  return { root, home, log, env };
+  const sandbox = { root, home, log, env };
+  if (options.isolatePath) sandbox.env.PATH = isolatedPath(sandbox);
+  if (options.mismatchDigest) sandbox.env.STUB_FAKE_DIGEST = '0'.repeat(64);
+  return sandbox;
 }
 
 /** A PATH with coreutils only, plus the fake $HOME: no host shellcheck. */
-function isolatedPath(sandbox: Sandbox): string {
+function isolatedPath(sandbox: Sandbox, omitHash = false): string {
   const bin = join(sandbox.root, 'bin');
   mkdirSync(bin, { recursive: true });
   for (const tool of [
@@ -440,6 +407,7 @@ function isolatedPath(sandbox: Sandbox): string {
     'uname',
     'xz',
   ]) {
+    if (omitHash && (tool === 'sha256sum' || tool === 'shasum')) continue;
     const source = [`/usr/bin/${tool}`, `/bin/${tool}`].find((path) => existsSync(path));
     if (source) symlinkSync(source, join(bin, tool));
   }
@@ -816,6 +784,7 @@ describe('bin scripts', () => {
       omit: ['shellcheck'],
       okCurl: true,
       shellcheckArchive: SHELLCHECK_TAR_PAYLOAD,
+      fakeHash: true,
       isolatePath: true,
     });
     try {
@@ -842,7 +811,8 @@ describe('bin scripts', () => {
     const sandbox = sharedContext({
       omit: ['shellcheck'],
       okCurl: true,
-      shellcheckArchive: true,
+      shellcheckArchive: SHELLCHECK_TAR_PAYLOAD,
+      fakeHash: true,
       mismatchDigest: true,
       isolatePath: true,
     });
@@ -1026,6 +996,58 @@ describe('bin scripts', () => {
       const r = await runScript('setup', sandbox);
       expect(r.exitCode).toBe(69);
       expect(r.stderr).toContain('checksum mismatch for shellcheck');
+      expect(existsSync(join(sandbox.home, '.cargo', 'bin', 'shellcheck'))).toBe(false);
+    } finally {
+      rmSync(sandbox.root, { recursive: true, force: true });
+    }
+  });
+
+  it('bin/setup refuses shellcheck when no SHA-256 tool is available', async () => {
+    const sandbox = sharedContext({ omit: ['shellcheck'], okCurl: true });
+    sandbox.env.PATH = isolatedPath(sandbox, true);
+    try {
+      const r = await runScript('setup', sandbox);
+      expect(r.exitCode).toBe(69);
+      expect(r.stderr).toContain('install sha256sum or shasum and re-run ./bin/setup');
+      expect(existsSync(join(sandbox.home, '.cargo', 'bin', 'shellcheck'))).toBe(false);
+    } finally {
+      rmSync(sandbox.root, { recursive: true, force: true });
+    }
+  });
+
+  for (const [label, error] of [
+    ['server error', '1'],
+    ['network error', '2'],
+    ['incomplete response', '3'],
+  ] as const) {
+    it(`bin/setup refuses a sidecar ${label} even when a pin exists`, async () => {
+      const sandbox = sharedContext({ omit: ['shellcheck'], okCurl: true, fakeHash: true });
+      sandbox.env.PATH = isolatedPath(sandbox);
+      sandbox.env.STUB_SIDECAR_ERROR = error;
+      try {
+        const r = await runScript('setup', sandbox);
+        expect(r.exitCode).toBe(69);
+        expect(r.stderr).toContain('could not fetch checksum sidecar');
+        expect(existsSync(join(sandbox.home, '.cargo', 'bin', 'shellcheck'))).toBe(false);
+      } finally {
+        rmSync(sandbox.root, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it('bin/setup rejects an empty published sidecar instead of using the pin', async () => {
+    const sandbox = sharedContext({
+      omit: ['shellcheck'],
+      okCurl: true,
+      checksum: true,
+      emptySidecar: true,
+      fakeHash: true,
+    });
+    sandbox.env.PATH = isolatedPath(sandbox);
+    try {
+      const r = await runScript('setup', sandbox);
+      expect(r.exitCode).toBe(69);
+      expect(r.stderr).toContain('empty checksum sidecar');
       expect(existsSync(join(sandbox.home, '.cargo', 'bin', 'shellcheck'))).toBe(false);
     } finally {
       rmSync(sandbox.root, { recursive: true, force: true });
