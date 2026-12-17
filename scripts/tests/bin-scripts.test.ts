@@ -97,7 +97,7 @@ case "$1" in
   nextest | deny)
     sub="$1"
     shift
-    exec "$HOME/.cargo/bin/cargo-$sub" "$@"
+    exec "cargo-$sub" "$@"
     ;;
 esac
 printf 'cargo %s\\n' "$*" >> "$STUB_LOG"
@@ -1067,6 +1067,41 @@ describe('bin scripts', () => {
       expect(r.stderr).toContain('could not copy');
       expect(r.stderr).toContain('using PATH version');
       expect(r.stderr).not.toContain('installed cargo-nextest');
+    } finally {
+      rmSync(sandbox.root, { recursive: true, force: true });
+    }
+  });
+
+  it('bin/setup falls back without installing when mkdir fails', async () => {
+    const sandbox = sharedContext({ omit: ['cargo-nextest'] });
+    try {
+      writeStub(join(sandbox.home, '.bun', 'bin', 'cargo-nextest'), STUB_NEXTTEST);
+      writeStub(join(sandbox.home, '.cargo', 'bin', 'mkdir'), '#!/bin/sh\nexit 1\n');
+      writeStub(join(sandbox.home, '.cargo', 'bin', 'install'), FAIL_INSTALL);
+      const r = await runScript('setup', sandbox);
+      expect(r.exitCode).toBe(0);
+      expect(r.stderr).toContain('could not create');
+      expect(r.stderr).toContain('using PATH version');
+      expect(calls(sandbox).some((call) => call.startsWith('install '))).toBe(false);
+    } finally {
+      rmSync(sandbox.root, { recursive: true, force: true });
+    }
+  });
+
+  it('bin/check uses the PATH tool after a failed partial copy', async () => {
+    const sandbox = sharedContext({ omit: ['cargo-nextest'] });
+    try {
+      writeStub(join(sandbox.home, '.bun', 'bin', 'cargo-nextest'), STUB_NEXTTEST);
+      writeStub(
+        join(sandbox.home, '.cargo', 'bin', 'install'),
+        '#!/bin/sh\nprintf "#!/bin/sh\\nexit 42\\n" > "$4"\nchmod 755 "$4"\nexit 1\n',
+      );
+      const setup = await runScript('setup', sandbox);
+      expect(setup.exitCode).toBe(0);
+      expect(setup.stderr).toContain('using PATH version');
+      const check = await runScript('check', sandbox);
+      expect(check.exitCode).toBe(0);
+      expect(calls(sandbox)).toContain('cargo-nextest run --workspace --profile ci');
     } finally {
       rmSync(sandbox.root, { recursive: true, force: true });
     }

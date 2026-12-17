@@ -383,6 +383,10 @@ ensure_gate_tool() {
       if ! mkdir -p "$CARGO_BIN_DIR"; then
         echo "bin/setup: could not create $CARGO_BIN_DIR to copy $tool; using PATH version" >&2
       elif ! install -m 755 "$found" "$dest"; then
+        if ! rm -f "$dest"; then
+          echo "bin/setup: could not remove incomplete $dest; remove it and re-run setup" >&2
+          return 1
+        fi
         echo "bin/setup: could not copy $tool to $CARGO_BIN_DIR; using PATH version" >&2
       fi
     fi
