@@ -3,9 +3,7 @@
 
 # Nexus Engine — Mastermind
 
-Open source, AI-first, cross-platform game engine. Built BY AI, maintained BY AI, FOR AI agents + humans. MIT forever. Spec-driven. 100M LOC target.
-
-**Reader:** every agent run on this repository loads CLAUDE.md as its project brain. Written for that reader.
+**Every agent run on this repository loads CLAUDE.md as its project brain.**
 
 ## 15 Laws (Non-Negotiables)
 
@@ -23,7 +21,7 @@ Open source, AI-first, cross-platform game engine. Built BY AI, maintained BY AI
 | 10 | Structured errors only | no string-only errors in shipped code |
 | 11 | Telemetry by default | every system emits per-frame structured trace |
 | 12 | Tests ship with code | PR adds impl → PR adds unit + integration + scenario |
-| 13 | Agent–Editor RPC parity | every editor button = one agent RPC; CI auditor is planned, not installed |
+| 13 | Agent–Editor RPC parity | every editor button = one agent RPC; CI orphan auditor is planned, not installed (`docs/specs/editor/rpc-parity.md`) |
 | 14 | Opt-in modularity | no game compiles code it does not declare in `Nexus.toml` |
 | 15 | Extend, don't fork | engine-core src untouched without an ADR; use a crate / plugin / mod / script / RPC / editor override |
 
@@ -64,7 +62,7 @@ Rust 1.95 · edition 2021 · MSRV 1.95 — key deps pinned to minor: wgpu 29 · 
 | `./bin/check` | THE gate. Exit 69 = gate tool missing. |
 | `./bin/dev` | `cargo run -p nexus-cli --` (`bin/dev:8`) |
 | `./bin/stop` | no-op (`bin/stop:7`) |
-| `bun run scripts/check` | TS gate set (`scripts/bin/check.ts:40`) |
+| `bun run scripts/check` | TS gate set: fmt, clippy, biome, shellcheck, deny (`scripts/bin/check.ts:40`) |
 | `bun test` | script tests (`package.json:8`) |
 
 `./bin/check` hard gates: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check --workspace --all-targets`, `cargo nextest run --workspace --profile ci`, `cargo deny check`, `(cd scripts; bun test; bun x biome check .)`. Blocking SPDX sweep matches CI: `crates/`, `packages/`, `scripts/`, `docs/`, `.github/`; `SPDX-License-Identifier:` in first 15 lines of each non-exempt tracked file. Generated, binary, lock and pin files are exempt; exact patterns are in `docs/specs/scripts/overview.md` under SPDX acceptance policy. Missing headers and file-enumeration failures fail the gate; filenames NUL-delimited. `cargo audit` is advisory only.
@@ -87,7 +85,7 @@ Rust 1.95 · edition 2021 · MSRV 1.95 — key deps pinned to minor: wgpu 29 · 
 | `packages/` | 35 crates · 70 `.rs` files | 13 system crates (`packages/nexus-core` `packages/nexus-hal` `packages/nexus-assets` `packages/nexus-renderer` `packages/nexus-physics` `packages/nexus-audio` `packages/nexus-net` `packages/nexus-script` `packages/nexus-agent` `packages/nexus-editor` `packages/nexus-cli` `packages/nexus-merge` `packages/nexus-engine`) · `packages/sdks/nexus-agent-sdk-rs` 1 SDK · `packages/genres/` 16 · `packages/styles/` 5 · HAL's and the agent crate's private Bun workspace adapters |
 | `games/` | 4 | `games/nexus-fps` `games/nexus-platformer` `games/nexus-rpg` `games/nexus-rts` |
 | `tools/` | 2 | `tools/nexus-codegen` `tools/nexus-scenario` |
-| `scripts/` | 62 | Bun workspace · 14 scripts under `scripts/bin/` · one test per bin · count excludes `scripts/CLAUDE.md` |
+| `scripts/` | 62 | Bun workspace · 14 scripts under `scripts/bin/` · one test per bin |
 | `docs/` | 413 `.md` | `docs/architecture/` · `docs/specs/` · `docs/contracts/` · `docs/guides/` · `docs/prior-art/` · `docs/game-template/` · `docs/games/` |
 | `.claude/` | 119 / 14 / 15 | agents / commands / skills |
 
@@ -166,6 +164,8 @@ Cargo workspace = `crates/` + `packages/` + `games/` + `tools/` (`Cargo.toml:10-
 CodeRabbit posts as `coderabbitai[bot]` (or `coderabbitai`). **REST cannot resolve review threads** — use GraphQL `resolveReviewThread`. `nexus-merge` bot may approve in lieu of human review.
 
 Kill-switch (auto-escalation to human): 3 CR rounds without convergence → open `[ESCALATE]` issue, exit loop · CI red 2× same root cause → route to `ci-engineer`, pause pushes · merge conflict 2× same loop → route to `architect`, tag `needs-design-review` · touches `docs/architecture/00-vision.md` or `docs/architecture/01-principles.md` → require human + ADR, no auto-merge.
+
+Stop conditions: `docs/guides/mastermind-pr-loop.md`.
 
 ## Crates ecosystem
 
