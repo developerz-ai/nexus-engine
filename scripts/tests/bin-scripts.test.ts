@@ -909,7 +909,7 @@ describe('bin scripts', () => {
     }
   });
 
-  it('bin/setup exits 69 when copying a PATH tool next to the cargo shims fails', async () => {
+  it('bin/setup warns but continues when copying a PATH tool to $CARGO_BIN_DIR fails', async () => {
     const sandbox = sharedContext({ omit: ['cargo-nextest'], failInstall: true });
     try {
       // A plain (non-symlink) cargo-nextest elsewhere on PATH sends
@@ -917,9 +917,10 @@ describe('bin scripts', () => {
       // stub as the disk that cannot take the copy.
       writeStub(join(sandbox.home, '.bun', 'bin', 'cargo-nextest'), STUB_NEXTTEST);
       const r = await runScript('setup', sandbox);
-      expect(r.exitCode).toBe(69);
+      expect(r.exitCode).toBe(0);
       expect(r.stderr).toContain('already on PATH');
-      expect(r.stderr).toContain('could not write');
+      expect(r.stderr).toContain('could not copy');
+      expect(r.stderr).toContain('using PATH version');
       expect(r.stderr).not.toContain('installed cargo-nextest');
     } finally {
       rmSync(sandbox.root, { recursive: true, force: true });
