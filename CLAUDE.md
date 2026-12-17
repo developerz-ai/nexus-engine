@@ -21,7 +21,7 @@
 | 10 | Structured errors only | no string-only errors in shipped code |
 | 11 | Telemetry by default | every system emits per-frame structured trace |
 | 12 | Tests ship with code | PR adds impl → PR adds unit + integration + scenario |
-| 13 | Agent–Editor RPC parity | every editor button = one agent RPC; auditor blocks orphans |
+| 13 | Agent–Editor RPC parity | every editor button = one agent RPC; orphan auditor is planned, not installed (`docs/specs/editor/rpc-parity.md`) |
 | 14 | Opt-in modularity | no game compiles code it does not declare in `Nexus.toml` |
 | 15 | Extend, don't fork | engine-core src untouched without an ADR; use a crate / plugin / mod / script / RPC / editor override |
 
@@ -45,7 +45,7 @@ Rust 1.95 · edition 2021 · MSRV 1.95: wgpu 29 · rapier2d/3d 0.32 · glam 0.32
 | Command | Effect |
 |---|---|
 | `./bin/setup` | rustup + channel from `rust-toolchain.toml`, bun (floor `scripts/.bun-version`), cargo-nextest/cargo-deny from `scripts/lib/versions.toml`, `bun install --frozen-lockfile`. Exit 69 = tool missing. |
-| `./bin/check` | THE gate. Exit 69 = gate tool missing. Runs: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check --workspace --all-targets`, `cargo nextest run --workspace --profile ci`, `cargo deny check`, `(cd scripts; bun test; bun x biome check .)`. Then blocking SPDX sweep of `crates/`, `packages/`, `scripts/`, `docs/`, `.github/`. |
+| `./bin/check` | THE gate. Exit 69 = gate tool missing. Runs: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check --workspace --all-targets`, `cargo nextest run --workspace --profile ci`, `cargo deny check`, `(cd scripts; bun test; bun x biome check .)`. Then blocking SPDX sweep of `crates/`, `packages/`, `scripts/`, `docs/`, `.github/`. Finally attempts `cargo audit`, advisory and nonblocking even if it fails or is unavailable. |
 | `./bin/dev` | `cargo run -p nexus-cli --` |
 | `./bin/stop` | no-op |
 | `bun run scripts/check` | TS gate set: fmt · clippy · biome · shellcheck · deny |
@@ -56,14 +56,14 @@ Rust 1.95 · edition 2021 · MSRV 1.95: wgpu 29 · rapier2d/3d 0.32 · glam 0.32
 | Path | Count | Contents |
 |---|---|---|
 | `crates/` | 0 | empty — both remaining system crates relocated to `packages/` |
-| `packages/` | 35 | `packages/nexus-hal` 1 system crate + 12 relocated system crates + `packages/nexus-core` + `packages/nexus-assets` + `packages/nexus-renderer` + `packages/nexus-physics` + `packages/nexus-agent` + `packages/nexus-audio` + `packages/nexus-cli` + `packages/nexus-editor` + `packages/nexus-engine` + `packages/nexus-script` + `packages/nexus-merge` + `packages/sdks/nexus-agent-sdk-rs` 1 SDK + `packages/genres/` 16 + `packages/styles/` 5 · 70 `.rs` files |
+| `packages/` | 35 | 13 system crates: `packages/nexus-hal`, `packages/nexus-core`, `packages/nexus-net`, `packages/nexus-assets`, `packages/nexus-renderer`, `packages/nexus-physics`, `packages/nexus-agent`, `packages/nexus-audio`, `packages/nexus-cli`, `packages/nexus-editor`, `packages/nexus-engine`, `packages/nexus-script`, `packages/nexus-merge`; plus `packages/sdks/nexus-agent-sdk-rs` 1 SDK, `packages/genres/` 16, `packages/styles/` 5 · 70 `.rs` files |
 | `games/` | 4 | `games/nexus-fps` `games/nexus-platformer` `games/nexus-rpg` `games/nexus-rts` |
 | `tools/` | 2 | `tools/nexus-codegen` `tools/nexus-scenario` |
 | `scripts/` | 62 | Bun workspace · 14 scripts under `scripts/bin/` · one test per bin |
 | `docs/` | 413 `.md` | `docs/architecture/` · `docs/specs/` · `docs/contracts/` · `docs/guides/` · `docs/prior-art/` · `docs/game-template/` · `docs/games/` |
 | `.claude/` | 119 / 14 / 15 | agents / commands / skills |
 
-Cargo workspace = `crates/` + `packages/` + `games/` + `tools/` (`Cargo.toml:10-30`). Bun workspace = `scripts/` + `packages/nexus-hal/` + `packages/genres/` + `packages/nexus-agent/` + `packages/styles/*` (`package.json:5`).
+Cargo workspace = `crates/` + `packages/` + `games/` + `tools/` (`Cargo.toml:10-30`). Configured Bun workspace entries: `scripts/` + `packages/nexus-hal/` + `packages/genres/` + `packages/nexus-agent/` + `packages/styles/*` (`package.json:5`). The styles glob currently matches no package manifests.
 
 ## Conventions
 
@@ -93,6 +93,8 @@ Cargo workspace = `crates/` + `packages/` + `games/` + `tools/` (`Cargo.toml:10-
 119 agents · 14 commands · 15 skills. Independent tasks → dispatch N subagents in one message. Never `isolation: worktree`. Parallel subagents share this one checkout; crate boundaries are the natural lock; shared roots (workspace `Cargo.toml`, docs indexes, per-game `Nexus.toml`) stay with coordinator. After every parallel batch → `integration-resolver`.
 
 PR pipeline: `/babysit-pr [PR#]` → `/open-pr` → `/wait-for-ci` → `/pr-rebase-and-recover` → `/wait-for-coderabbit` → `/coderabbit-triage` → `/fix-from-coderabbit` → `/coderabbit-reply` → `/coderabbit-resolve` → `/wait-for-ci` → `/pr-merge` → `/pr-changelog`.
+
+Stop conditions are in `docs/guides/mastermind-pr-loop.md`, including exit after three review rounds without convergence.
 
 ## Forbidden Behaviors
 
