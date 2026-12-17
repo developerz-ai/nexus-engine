@@ -34,6 +34,10 @@ cargo nextest run --workspace --profile ci
 cargo deny check
 (
   cd scripts
+  # Local runs must not require the CI-only secret. CI explicitly sets
+  # PUBLIC_TREE_PRIVATE_WORDS_REQUIRED=1 in its workflow; unset it here so
+  # contributors can run the full gate without the secret.
+  unset PUBLIC_TREE_PRIVATE_WORDS_REQUIRED
   bun test
   bun x biome check .
 )
