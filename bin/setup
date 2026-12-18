@@ -368,7 +368,7 @@ install_prebuilt() {
 gate_tool_version() {
   local tool="$1" out
   [ -n "$tool" ] || return 0
-  out="$("$tool" --version 2>/dev/null || true)"
+  out="$("$tool" --version 2>/dev/null)" || return 0
   printf '%s' "${out%%$'\n'*}"
 }
 

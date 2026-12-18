@@ -248,7 +248,7 @@ esac
 dir="$(dirname "$out")"
 mkdir -p "$dir/pkg"
 if [ "$name" = "cargo-deny" ]; then
-  printf '#!/bin/sh\\nprintf "cargo-deny %s\\\\n" "%s"\\nexit 0\\n' "$*" "\${STUB_DENY_VERSION:-0.19.0}" > "$dir/pkg/$name"
+  printf '#!/bin/sh\\nprintf "cargo-deny %%s\\\\n" "%s"\\nexit 0\\n' "\${STUB_DENY_VERSION:-0.19.0}" > "$dir/pkg/$name"
 else
   printf '#!/bin/sh\\nexit 0\\n' > "$dir/pkg/$name"
 fi
@@ -895,6 +895,9 @@ describe('bin scripts', () => {
       const r = await runScript('setup', sandbox);
       expect(r.exitCode).toBe(0);
       expect(existsSync(join(sandbox.home, '.cargo/bin/cargo-deny'))).toBe(true);
+      const version = Bun.spawnSync([join(sandbox.home, '.cargo/bin/cargo-deny'), '--version']);
+      expect(version.exitCode).toBe(0);
+      expect(version.stdout.toString()).toBe(`cargo-deny ${DENY_VERSION}\n`);
     } finally {
       rmSync(sandbox.root, { recursive: true, force: true });
     }
@@ -923,6 +926,9 @@ describe('bin scripts', () => {
       // The file at the destination is now the freshly provisioned payload,
       // which reports the configured pin when the gate queries --version.
       expect(readFileSync(stale, 'utf8')).not.toContain('0.16.2');
+      const version = Bun.spawnSync([stale, '--version']);
+      expect(version.exitCode).toBe(0);
+      expect(version.stdout.toString()).toBe(`cargo-deny ${DENY_VERSION}\n`);
     } finally {
       rmSync(sandbox.root, { recursive: true, force: true });
     }
@@ -947,10 +953,30 @@ describe('bin scripts', () => {
       expect(r.stderr).not.toContain('cargo-deny already on PATH');
       expect(r.stderr).toContain(`installed cargo-deny ${DENY_VERSION}`);
       expect(existsSync(join(sandbox.home, '.cargo/bin/cargo-deny'))).toBe(true);
+      const version = Bun.spawnSync([join(sandbox.home, '.cargo/bin/cargo-deny'), '--version']);
+      expect(version.exitCode).toBe(0);
+      expect(version.stdout.toString()).toBe(`cargo-deny ${DENY_VERSION}\n`);
     } finally {
       rmSync(sandbox.root, { recursive: true, force: true });
     }
   });
+
+  for (const location of ['.cargo', '.bun']) {
+    it(`bin/setup rejects a failing cargo-deny version probe in ${location}`, async () => {
+      const sandbox = sharedContext({ omit: ['cargo-deny'], failCurl: true, isolatePath: true });
+      try {
+        writeStub(
+          join(sandbox.home, location, 'bin', 'cargo-deny'),
+          `#!/bin/sh\nprintf 'cargo-deny ${DENY_VERSION}\\n'\nexit 1\n`,
+        );
+        const r = await runScript('setup', sandbox);
+        expect(r.exitCode).toBe(69);
+        expect(r.stderr).toContain('could not install cargo-deny');
+      } finally {
+        rmSync(sandbox.root, { recursive: true, force: true });
+      }
+    });
+  }
 
   it('bin/setup exits 69 rather than accepting a stale cargo-deny it cannot replace', async () => {
     const sandbox = sharedContext({
