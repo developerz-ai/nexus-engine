@@ -47,7 +47,7 @@ A PR that violates a law is rejected by `nexus-merge` without human review.
 |---|---|---|
 | Rust | 1.95 | `rust-toolchain.toml:6` (channel + rustfmt/clippy) |
 | Bun | 1.4.4 | `scripts/.bun-version:1` |
-| Biome | 2.6.8 | `scripts/package.json:14` · `scripts/lib/versions.toml:26` |
+| Biome | 2.6.10 | `scripts/package.json:14` · `scripts/lib/versions.toml:26` |
 | TypeScript | ^7.0.2 | `scripts/package.json:16` |
 | cargo-nextest | 0.9.85 | `scripts/lib/versions.toml:10` |
 | cargo-deny | 0.19.0 | `scripts/lib/versions.toml:11` |
