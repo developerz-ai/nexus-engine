@@ -363,15 +363,45 @@ install_prebuilt() {
 # $HOME/.cargo/bin, then keep what is already on PATH, then take the prebuilt
 # archive. Gate tools are never built from source: a failed download is
 # reported and the setup fails.
+# First line of a tool's --version, empty when it cannot be queried. Defined
+# before ensure_gate_tool so a candidate can be checked against its pin.
+gate_tool_version() {
+  local tool="$1" out
+  [ -n "$tool" ] || return 0
+  out="$("$tool" --version 2>/dev/null)" || return 0
+  printf '%s' "${out%%$'\n'*}"
+}
+
+# True when an already-present binary is the pinned release. Only cargo-deny
+# declares a pin to enforce: the CVSS 4.0 advisory data used by bin/check is
+# unreadable by older releases, so presence alone is not enough. Other gate
+# tools keep their presence-only behaviour.
+tool_matches_pin() {
+  local tool="$1" version="$2" candidate="$3" reported
+  [ "$tool" = "cargo-deny" ] || return 0
+  [ -n "$version" ] || return 0
+  reported="$(gate_tool_version "$candidate")"
+  if [ "$reported" = "cargo-deny $version" ]; then
+    return 0
+  fi
+  echo "bin/setup: $candidate is $reported, not the pinned cargo-deny $version; replacing it" >&2
+  return 1
+}
+
 ensure_gate_tool() {
   local tool="$1" version="$2" url="$3" pinned="${4:-}"
   local dest="$CARGO_BIN_DIR/$tool" found
   if [ -x "$dest" ]; then
-    echo "bin/setup: $tool already installed at $dest" >&2
-    return 0
+    if tool_matches_pin "$tool" "$version" "$dest"; then
+      echo "bin/setup: $tool already installed at $dest" >&2
+      return 0
+    fi
+    # A stale pinned tool at the install destination must not shadow the
+    # freshly provisioned version: bin/check resolves these by bare name.
+    rm -f "$dest"
   fi
   found="$(command -v "$tool" 2>/dev/null || true)"
-  if [ -n "$found" ]; then
+  if [ -n "$found" ] && [ "$found" != "$dest" ] && tool_matches_pin "$tool" "$version" "$found"; then
     echo "bin/setup: $tool already on PATH at $found" >&2
     # Keep the gate's tool location stable: a plain file can be copied next to
     # the cargo shims; a shim (symlink) is left where it is.
@@ -428,12 +458,6 @@ if ! bun install --frozen-lockfile; then
 fi
 
 # One-line summary: first line of each tool's --version, nothing noisier.
-gate_tool_version() {
-  local tool="$1" out
-  [ -n "$tool" ] || return 0
-  out="$("$tool" --version 2>/dev/null || true)"
-  printf '%s' "${out%%$'\n'*}"
-}
 nextest_ver="$(gate_tool_version "$(command -v cargo-nextest || true)")"
 deny_ver="$(gate_tool_version "$(command -v cargo-deny || true)")"
 shellcheck_ver="$(gate_tool_version "$(command -v shellcheck || true)")"

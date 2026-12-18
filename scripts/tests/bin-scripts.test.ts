@@ -37,6 +37,7 @@ const SHELLCHECK_PINS = {
 } as const;
 const SHELLCHECK_PIN = SHELLCHECK_PINS.linux_x86_64;
 const DENY_PIN = /^\s*cargo_deny_sha256_linux_x86_64\s*=\s*"([^"]+)"/m.exec(VERSIONS)?.[1] ?? '';
+const DENY_VERSION = /^\s*cargo-deny\s*=\s*"([^"]+)"/m.exec(VERSIONS)?.[1] ?? '';
 const SHELLCHECK_SHA = SHELLCHECK_PIN;
 
 // The success fixture stubs sha256sum to echo the pin. Without these guards a
@@ -113,9 +114,18 @@ printf 'cargo-nextest 0.9.85\\n'
 exit 0
 `;
 
+// The reported version is configurable so a stale binary already on PATH or
+// at the install destination can be simulated. It defaults to the configured
+// pin so every other setup fixture keeps exercising the happy path.
 const STUB_DENY = `#!/bin/sh
 printf 'cargo-deny %s\\n' "$*" >> "$STUB_LOG"
-printf 'cargo-deny 0.19.0\\n'
+printf 'cargo-deny %s\\n' "\${STUB_DENY_VERSION:-0.19.0}"
+exit 0
+`;
+
+const STALE_STUB_DENY = `#!/bin/sh
+printf 'cargo-deny %s\\n' "$*" >> "$STUB_LOG"
+printf 'cargo-deny 0.16.2\\n'
 exit 0
 `;
 
@@ -237,7 +247,11 @@ case "$name" in
 esac
 dir="$(dirname "$out")"
 mkdir -p "$dir/pkg"
-printf '#!/bin/sh\\nexit 0\\n' > "$dir/pkg/$name"
+if [ "$name" = "cargo-deny" ]; then
+  printf '#!/bin/sh\\nprintf "cargo-deny %%s\\\\n" "%s"\\nexit 0\\n' "\${STUB_DENY_VERSION:-0.19.0}" > "$dir/pkg/$name"
+else
+  printf '#!/bin/sh\\nexit 0\\n' > "$dir/pkg/$name"
+fi
 chmod 755 "$dir/pkg/$name"
 if [ "\${out##*.}" = xz ]; then
   # The fixture bytes are supplied by the test; the digest comparison is
@@ -298,6 +312,8 @@ interface FixtureOptions {
   isolatePath?: boolean;
   /** install an `install` stub that always fails — a full disk */
   failInstall?: boolean;
+  /** version string the cargo-deny stub (on PATH and in archives) reports */
+  denyVersion?: string;
 }
 
 interface RunResult {
@@ -368,6 +384,7 @@ function sharedContext(options: FixtureOptions = {}): Sandbox {
     STUB_BAD_SHELLCHECK: options.badShellcheckDigest ? '1' : '0',
     STUB_SHELLCHECK_ARCHIVE: options.shellcheckArchive ?? SHELLCHECK_TAR_PAYLOAD,
     STUB_FAKE_DIGEST: options.fakeHash ? SHELLCHECK_PIN : '',
+    STUB_DENY_VERSION: options.denyVersion ?? DENY_VERSION,
     STUB_REPO: '',
     STUB_TRACKED: join(root, 'tracked'),
   };
@@ -878,6 +895,102 @@ describe('bin scripts', () => {
       const r = await runScript('setup', sandbox);
       expect(r.exitCode).toBe(0);
       expect(existsSync(join(sandbox.home, '.cargo/bin/cargo-deny'))).toBe(true);
+      const version = Bun.spawnSync([join(sandbox.home, '.cargo/bin/cargo-deny'), '--version']);
+      expect(version.exitCode).toBe(0);
+      expect(version.stdout.toString()).toBe(`cargo-deny ${DENY_VERSION}\n`);
+    } finally {
+      rmSync(sandbox.root, { recursive: true, force: true });
+    }
+  });
+
+  it('bin/setup replaces a stale cargo-deny already at the install destination', async () => {
+    // A fleet box with 0.16.2 at $HOME/.cargo/bin/cargo-deny must not leave it
+    // there: bin/check resolves the gate by bare name and cannot parse CVSS 4.0
+    // advisory data with that release. The archive payload reports the pin.
+    const sandbox = sharedContext({
+      okCurl: true,
+      fakeHash: true,
+      isolatePath: true,
+    });
+    sandbox.env.STUB_FAKE_DIGEST = DENY_PIN;
+    try {
+      // At the install destination setup writes its own deny payload; make
+      // that one stale while the archive payload keeps reporting the pin.
+      const stale = join(sandbox.home, '.cargo', 'bin', 'cargo-deny');
+      writeStub(stale, STALE_STUB_DENY);
+      expect(readFileSync(stale, 'utf8')).toContain('0.16.2');
+      const r = await runScript('setup', sandbox);
+      expect(r.exitCode).toBe(0);
+      expect(r.stderr).toContain('not the pinned cargo-deny');
+      expect(r.stderr).toContain(`installed cargo-deny ${DENY_VERSION}`);
+      // The file at the destination is now the freshly provisioned payload,
+      // which reports the configured pin when the gate queries --version.
+      expect(readFileSync(stale, 'utf8')).not.toContain('0.16.2');
+      const version = Bun.spawnSync([stale, '--version']);
+      expect(version.exitCode).toBe(0);
+      expect(version.stdout.toString()).toBe(`cargo-deny ${DENY_VERSION}\n`);
+    } finally {
+      rmSync(sandbox.root, { recursive: true, force: true });
+    }
+  });
+
+  it('bin/setup replaces a stale cargo-deny found earlier on PATH', async () => {
+    // The stale tool is the only cargo-deny available, on PATH at
+    // $HOME/.bun/bin; setup must reject it rather than copying it into place.
+    const sandbox = sharedContext({
+      omit: ['cargo-deny'],
+      okCurl: true,
+      fakeHash: true,
+      isolatePath: true,
+    });
+    sandbox.env.STUB_FAKE_DIGEST = DENY_PIN;
+    try {
+      // Only this PATH copy is stale; the archive payload reports the pin.
+      writeStub(join(sandbox.home, '.bun', 'bin', 'cargo-deny'), STALE_STUB_DENY);
+      const r = await runScript('setup', sandbox);
+      expect(r.exitCode).toBe(0);
+      expect(r.stderr).toContain('not the pinned cargo-deny');
+      expect(r.stderr).not.toContain('cargo-deny already on PATH');
+      expect(r.stderr).toContain(`installed cargo-deny ${DENY_VERSION}`);
+      expect(existsSync(join(sandbox.home, '.cargo/bin/cargo-deny'))).toBe(true);
+      const version = Bun.spawnSync([join(sandbox.home, '.cargo/bin/cargo-deny'), '--version']);
+      expect(version.exitCode).toBe(0);
+      expect(version.stdout.toString()).toBe(`cargo-deny ${DENY_VERSION}\n`);
+    } finally {
+      rmSync(sandbox.root, { recursive: true, force: true });
+    }
+  });
+
+  for (const location of ['.cargo', '.bun']) {
+    it(`bin/setup rejects a failing cargo-deny version probe in ${location}`, async () => {
+      const sandbox = sharedContext({ omit: ['cargo-deny'], failCurl: true, isolatePath: true });
+      try {
+        writeStub(
+          join(sandbox.home, location, 'bin', 'cargo-deny'),
+          `#!/bin/sh\nprintf 'cargo-deny ${DENY_VERSION}\\n'\nexit 1\n`,
+        );
+        const r = await runScript('setup', sandbox);
+        expect(r.exitCode).toBe(69);
+        expect(r.stderr).toContain('could not install cargo-deny');
+      } finally {
+        rmSync(sandbox.root, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it('bin/setup exits 69 rather than accepting a stale cargo-deny it cannot replace', async () => {
+    const sandbox = sharedContext({
+      denyVersion: '0.16.2',
+      failCurl: true,
+      isolatePath: true,
+    });
+    try {
+      const r = await runScript('setup', sandbox);
+      expect(r.exitCode).toBe(69);
+      expect(r.stderr).toContain('not the pinned cargo-deny');
+      expect(r.stderr).toContain('could not install cargo-deny');
+      // The stale binary was removed, not silently left for the gate to use.
+      expect(existsSync(join(sandbox.home, '.cargo', 'bin', 'cargo-deny'))).toBe(false);
     } finally {
       rmSync(sandbox.root, { recursive: true, force: true });
     }
