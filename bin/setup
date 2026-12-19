@@ -81,7 +81,7 @@ elif [ -n "$bun_floor" ] && bun_older "$bun_have" "$bun_floor"; then
   bun_short="old"
 fi
 if [ -n "$bun_short" ]; then
-  bun_target="${bun_floor:-1.4.4}"
+  bun_target="${bun_floor:-1.5.0}"
   case "$(uname -s)" in
     Linux) bun_os="linux" ;;
     Darwin) bun_os="darwin" ;;
