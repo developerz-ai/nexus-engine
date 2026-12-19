@@ -8,7 +8,7 @@
 
 ## Stack
 
-Rust 1.95 (edition 2021, pinned in `rust-toolchain.toml`) Cargo workspace over `packages/`, `games/`, `tools/` (and `crates/`, now empty), plus a Bun 1.4.4 + TypeScript workspace under `scripts/` linted by Biome. Key deps: wgpu, naga, rapier, glam, mlua, rune, tokio, quinn, thiserror, tracing-subscriber. The gate is `./bin/check`: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check --workspace --all-targets`, `cargo nextest run --workspace --profile ci`, `cargo deny check`, `(cd scripts; bun test; bun x biome check .)`, then a blocking SPDX-header sweep; `cargo audit` runs last as advisory. Exit 69 means a gate tool is missing (run `./bin/setup`), not a red change. A change that does not pass it is not proven, whatever its description says.
+Rust 1.95 (edition 2021, pinned in `rust-toolchain.toml`) Cargo workspace over `packages/`, `games/`, `tools/` (and `crates/`, now empty), plus a Bun 1.5.0 + TypeScript workspace under `scripts/` linted by Biome. Key deps: wgpu, naga, rapier, glam, mlua, rune, tokio, quinn, thiserror, tracing-subscriber. The gate is `./bin/check`: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check --workspace --all-targets`, `cargo nextest run --workspace --profile ci`, `cargo deny check`, `(cd scripts; bun test; bun x biome check .)`, then a blocking SPDX-header sweep; `cargo audit` runs last as advisory. Exit 69 means a gate tool is missing (run `./bin/setup`), not a red change. A change that does not pass it is not proven, whatever its description says.
 
 ## What to reject
 

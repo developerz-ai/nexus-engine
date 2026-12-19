@@ -33,7 +33,7 @@ scripts/
 
 ## Conventions
 
-- Runtime is Bun, pinned by `scripts/.bun-version` (1.4.4). Language TypeScript with `strict: true` and `noUncheckedIndexedAccess: true`.
+- Runtime is Bun, pinned by `scripts/.bun-version` (1.5.0). Language TypeScript with `strict: true` and `noUncheckedIndexedAccess: true`.
 - Biome is the only linter/formatter — `bun x biome check .` from `scripts/`. Never `bun x @biomejs/biome` (fetches latest, breaks on schema drift).
 - Every `bin/<name>.ts` carries a `// Performance Contract:` comment block (cold_start, wall_time, mem_peak) — Law 5.
 - Errors are tagged unions in `lib/errors.ts`; throw only `NxError`, never a bare `Error` — Law 10.
