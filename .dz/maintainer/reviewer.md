@@ -67,4 +67,4 @@ Rust 1.95 (edition 2021, pinned in `rust-toolchain.toml`) Cargo workspace over `
 - Terse, fragment-style docs and the routing tables in `CLAUDE.md` and `.claude/`: chosen on purpose.
 - Planned-but-absent tools the docs already label as such (`scripts/check-rpc-parity`, `nexus add`).
 - Working directly in the checkout with no git worktrees: a deliberate rule.
-- The `.dz/` directory's own layout, `.codegraph/`, `.mcp.json`: platform or local tooling.
+- The `.dz/` directory's own layout and `.mcp.json`: platform or local tooling.

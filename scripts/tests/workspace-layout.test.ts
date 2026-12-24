@@ -192,8 +192,8 @@ const UNMOVED_PATHS = [
 const SKIP_DIRS = new Set([
   '.git',
   '.cache',
-  '.codegraph',
   '.dz',
+  '.ulsp',
   'build',
   'coverage',
   'dist',
