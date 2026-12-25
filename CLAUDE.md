@@ -54,6 +54,8 @@ A PR that violates a law is rejected by `nexus-merge` without human review.
 
 Rust 1.95 · edition 2021 · MSRV 1.95 — key deps pinned to minor: wgpu 29 · rapier2d/3d 0.32 · glam 0.32 · mlua 0.11 · rune 0.14 · thiserror 2 · tokio 1 · quinn 0.11 · serde/serde_json · bincode 3 · toml 1.1 · tracing-subscriber 0.3 (json) · naga 29 · criterion 0.8 · proptest 1 · clap 4 · syn 2 · image 0.25 · gltf 1.4 · zstd 0.13.
 
+**Finding code:** ask the `ulsp` MCP server before a grep and read loop: `explore`, `relations`, and `impact` before a change.
+
 ## Commands
 
 | Command | Effect |
