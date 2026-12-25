@@ -4,11 +4,15 @@
 # Auto-apply area/* labels to PRs based on changed paths.
 # Config: .github/labeler.yml
 # Spec ref: CLAUDE.md §"Subagent Fleet — Routing Table" (area names).
+#
+# `pull_request`, not `pull_request_target`: GitHub refuses the latter on public repositories by
+# default, so every run ended in `startup_failure`. A fork's token is read-only, so a fork PR is
+# skipped rather than failed.
 
 name: labeler
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -22,6 +26,7 @@ concurrency:
 jobs:
   label:
     name: apply area labels
+    if: github.event.pull_request.head.repo.full_name == github.repository
     # GitHub-hosted runner.
     runs-on: ubuntu-latest
     timeout-minutes: 5
